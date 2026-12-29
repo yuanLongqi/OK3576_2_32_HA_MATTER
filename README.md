@@ -85,6 +85,7 @@ python3 tests/verify_image.py
 - [04_固件烧录与回滚](docs/04_固件烧录与回滚.md) —— ⚠️ 含备份/dd/验签说明
 - [05_故障排查手册](docs/05_故障排查手册.md) —— 实机踩坑根因与修复
 - [06_验收清单](docs/06_验收清单.md)
+- [07_Matter启动优化](docs/07_Matter启动优化.md) —— 跳过 DCL 50s 拉取，初始化 78s → 16s
 - [ARCHITECTURE](docs/ARCHITECTURE.md) —— 启动链路与数据流
 - [审核结论（一页版）](docs/审核结论_一页版.md) —— 团队同步用（另有可打印 [HTML 版](docs/审核结论_一页版.html)）
 - [Gitee 仓库设置建议](docs/Gitee仓库设置建议.md) —— 简介 / 标签 / 主页等网页字段

@@ -131,7 +131,7 @@ else
 fi
 
 # ---------- 5) 启动脚本 ----------
-for s in wait-net.sh matter-start.sh ha-chroot-start.sh ha-gui-start.sh ha-wifi-watch.sh; do
+for s in wait-net.sh matter-start.sh ha-chroot-start.sh ha-gui-start.sh ha-wifi-watch.sh startup-tune.sh; do
     install_file "$ROOT_DIR/deploy/scripts/$s" "/usr/local/bin/$s" 0755
 done
 
@@ -166,6 +166,7 @@ sleep 1
 systemctl restart matter-server.service || true
 systemctl restart ha-gui.service || true
 systemctl restart ha-wifi-watch.timer || true
+log "可选启动优化：bash /usr/local/bin/startup-tune.sh（跳过 DCL 50s 拉取、收紧 Matter WS 监听）"
 
 cat > "$BK/rollback.env" <<EOF
 # 回滚命令：bash deploy/rollback.sh $BK

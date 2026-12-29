@@ -10,4 +10,5 @@
 - 提供幂等安装/回滚/卸载脚本、systemd 单元、HA 自动化、固件补丁工具与自检脚本
 - 提供 5 段已脱敏实机演示视频（不含截图）
 - 全仓库脱敏：不含真实 IP、自定义端口、Wi-Fi 凭据、PIN、主机名与个人信息
+- 新增可选 Matter 启动优化脚本 startup-tune.sh（跳过 DCL 50s 拉取、通用 wait-net、收紧 WS 监听；实测初始化 78s → 16s）
 - 开源协议：Apache License 2.0
