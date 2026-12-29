@@ -1,9 +1,19 @@
 # OK3576-C HA + Matter SDK
 
-> 面向飞凌 **OK3576-C V1.2（RK3576，ARM64，Ubuntu 24.04）** 的 Home Assistant + Matter 门锁 + 7 寸触摸屏 HUD + CAM1 实时预览完整资料包。
-> 目标是：**新手拿到即可手动部署，或直接把本仓库交给 AI 协助部署**；所有配置参数化，不含作者真实 IP、自定义端口、Wi-Fi 口令与 PIN。
+> **一句话简介**：面向飞凌 OK3576-C（RK3576）裸机 / 桌面版 Linux 的开源智能家居 SDK —— Home Assistant + Matter 门锁 + 7 寸触摸 HUD + CAM1 预览，含完整源码包、实机测试固件、ESP32-S3 门锁固件、一键部署脚本与脱敏测试视频。
 
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![Platform: RK3576 / ARM64](https://img.shields.io/badge/Platform-RK3576%20%7C%20ARM64-orange.svg)](docs/01_硬件与前置条件.md)
+[![Home Assistant 2026.12.3](https://img.shields.io/badge/Home%20Assistant-2026.12.3-41bdf5.svg)](src/ha-core-2026.12.3-src.tar.gz)
+[![Matter Server 8.1.2](https://img.shields.io/badge/Matter%20Server-8.1.2-00bcd4.svg)](src/ha-matter-server-8.1.2-src.tar.gz)
+[![Gitee](https://img.shields.io/badge/Gitee-yuanlongqi%2Fok3576__2__32__-ha__-matter__-sdk-c71d36.svg)](https://gitee.com/yuanlongqi/ok3576_2_32_-ha_-matter_-sdk)
+[![Audit: Passed](https://img.shields.io/badge/Audit-Passed%20%7C%205248fd5-brightgreen.svg)](docs/审核结论_一页版.md)
+
+**关键词 / Topics**：`Home Assistant` · `Matter` · `RK3576` · `OK3576-C` · `ESP32-S3` · `智能家居` · `嵌入式Linux` · `Ubuntu 24.04` · `触摸屏 HUD` · `智能门锁` · `开源固件` · `AI 协助部署`
+
+**项目主页 / 文档入口**：[Gitee 仓库](https://gitee.com/yuanlongqi/ok3576_2_32_-ha_-matter_-sdk) · [新手部署](docs/02_手动部署指南.md) · [AI 协助部署](docs/03_AI协助部署指南.md) · [审核结论一页版](docs/审核结论_一页版.md)
+
+> 目标是：**新手拿到即可手动部署，或直接把本仓库交给 AI 协助部署**；所有配置参数化，不含作者真实 IP、自定义端口、Wi-Fi 口令与 PIN。
 
 ---
 
@@ -77,6 +87,8 @@ python3 tests/verify_image.py
 - [06_验收清单](docs/06_验收清单.md)
 - [ARCHITECTURE](docs/ARCHITECTURE.md) —— 启动链路与数据流
 - [审核结论（一页版）](docs/审核结论_一页版.md) —— 团队同步用（另有可打印 [HTML 版](docs/审核结论_一页版.html)）
+- [Gitee 仓库设置建议](docs/Gitee仓库设置建议.md) —— 简介 / 标签 / 主页等网页字段
+- [贡献指南](CONTRIBUTING.md) · [安全说明](SECURITY.md) · [行为准则](CODE_OF_CONDUCT.md) · [引用信息](CITATION.cff)
 
 ## 5. 推送到 Gitee
 

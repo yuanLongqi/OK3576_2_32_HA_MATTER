@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this SDK in your project or research, please cite it as below."
+title: "OK3576-C HA + Matter SDK"
+type: software
+authors:
+  - name: "OK3576 HA Matter SDK Contributors"
+repository-code: "https://gitee.com/yuanlongqi/ok3576_2_32_-ha_-matter_-sdk"
+url: "https://gitee.com/yuanlongqi/ok3576_2_32_-ha_-matter_-sdk"
+license: Apache-2.0
+version: 1.0.0
+date-released: "2026-12-29"
+keywords:
+  - Home Assistant
+  - Matter
+  - RK3576
+  - OK3576-C
+  - ESP32-S3
+  - Embedded Linux
+  - Smart Home
+  - Touch HUD
+abstract: >-
+  Open-source deployment SDK for running Home Assistant 2026.12.3 and
+  python-matter-server 8.1.2 on Forlinx OK3576-C (RK3576) bare-metal Ubuntu 24.04,
+  with a 7-inch touch HUD, CAM1 OV13855 preview, verified boot test firmware,
+  ESP32-S3 Matter door lock firmware, source archives and deployment scripts.
