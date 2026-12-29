@@ -59,6 +59,7 @@ BOARD_HOST=<BOARD_IP> BOARD_USER=root python3 tools/board_ssh.py \
 ### 步骤 3：验收
 
 ```bash
+sha256sum -c SHA256SUMS.txt     # 校验固件、源码包与演示视频完整性
 bash tests/smoke_test.sh
 python3 tests/verify_image.py
 ```

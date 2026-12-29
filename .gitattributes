@@ -9,8 +9,14 @@
 *.yaml text eol=lf
 *.json text eol=lf
 
-# 二进制固件与演示媒体
+# 校验清单必须 LF，否则 Linux 板端 sha256sum -c 会把 \r 当作文件名
+sha256sums.txt text eol=lf
+SHA256SUMS.txt text eol=lf
+
+# 二进制固件、源码包与演示媒体
 *.img binary
+*.bin binary
+*.tar.gz binary
 *.bmp binary
 *.mp4 binary
 *.png binary
