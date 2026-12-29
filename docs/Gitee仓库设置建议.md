@@ -17,11 +17,25 @@
 | 是否开启 Issue | 开启（已开启） |
 | 是否开启 Wiki / Pull Request | 开启（建议开启） |
 
-## 2. 标签 / Topics（建议 10 个以内）
+## 2. 标签 / Topics（已按 Gitee 规则校验：仅中文/字母/数字/中划线，非中划线开头，长度 < 35）
+
+请逐个添加（每个标签单独输入，不含空格）：
 
 ```
-Home Assistant, Matter, RK3576, OK3576-C, ESP32-S3, 智能家居, 嵌入式Linux, Ubuntu, 智能门锁, 开源固件
+HomeAssistant
+Matter
+RK3576
+OK3576-C
+ESP32-S3
+智能家居
+嵌入式Linux
+Ubuntu
+智能门锁
+开源固件
 ```
+
+> 备选：`Matter门锁`、`HomeAssistant中控`、`RK3576开发板`、`触摸屏HUD`、`开源SDK`。
+> 注意：不要填 `Home Assistant`（含空格）、`OK3576_2_32`（含下划线）等不合规写法。
 
 ## 3. README 与展示设置
 
@@ -43,7 +57,7 @@ curl -X PATCH "https://gitee.com/api/v5/repos/yuanlongqi/ok3576_2_32_-ha_-matter
   -d "access_token=<GITEE_TOKEN>" \
   --data-urlencode "description=<上面的仓库介绍>" \
   --data-urlencode "homepage=https://gitee.com/yuanlongqi/ok3576_2_32_-ha_-matter_-sdk" \
-  --data-urlencode "topics=Home Assistant,Matter,RK3576,OK3576-C,ESP32-S3,智能家居,嵌入式Linux,Ubuntu,智能门锁,开源固件"
+  --data-urlencode "topics=HomeAssistant,Matter,RK3576,OK3576-C,ESP32-S3,智能家居,嵌入式Linux,Ubuntu,智能门锁,开源固件"
 ```
 
 > 令牌仅在本机使用，请勿写入仓库或任何公开文件。
