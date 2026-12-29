@@ -108,7 +108,8 @@ if [ ! -d "$VENV" ]; then
     log "创建虚拟环境 $VENV"
 fi
 "$VENV/bin/pip" install --upgrade pip -q
-"$VENV/bin/pip" install -q "$ROOT_DIR/src/ha-matter-server" || warn "matter-server 本地源码安装失败，可尝试 pip install python-matter-server==8.1.2"
+# 必须带 [server] extras：其中包含 home-assistant-chip-core（CHIP/Matter 原生协议栈 wheel）
+"$VENV/bin/pip" install -q "$ROOT_DIR/src/ha-matter-server[server]" || warn "matter-server 本地源码安装失败，可尝试 pip install 'python-matter-server[server]==8.1.2'"
 mkdir -p /userdata/matter-data
 log "matter-server 版本: $("$VENV/bin/matter-server" --version 2>/dev/null || echo unknown)"
 
