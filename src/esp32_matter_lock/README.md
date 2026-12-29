@@ -1,8 +1,10 @@
 # ESP32 Matter 门锁端参考源码
 
 本目录摘自 Espressif `esp-matter` 官方 `examples/door_lock` 示例（CC0 / Public Domain），
-对应实机使用的 Matter Door Lock 固件（node 1 / endpoint 1 / cluster 257，PIN 凭据通过
-`SetCredential` 写入，开锁后约 5 秒自动落锁）。
+对应实机 **ESP32-S3** 门锁使用的 Matter Door Lock 固件（node 1 / endpoint 1 / cluster 257，
+PIN 凭据通过 `SetCredential` 写入，开锁后约 5 秒自动落锁）。
+实机编译产物已放在 `firmware/door_lock_esp32s3.bin`（1,646,464 B，sha256 `853f36ce...`），
+烧录说明见 `firmware/README.md`。
 
 ## 文件清单
 

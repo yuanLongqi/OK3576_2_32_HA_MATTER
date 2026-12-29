@@ -11,7 +11,7 @@
 
 | 目录 | 内容 |
 |---|---|
-| `firmware/` | **实机验证过的测试固件镜像**：`ok3576_boot_p3_i77_test.img`（64 MiB，I77 开机 Logo）+ 出厂原版 `ok3576_boot_p3_factory.img` + Logo + 校验清单 |
+| `firmware/` | **实机验证过的测试固件镜像**：`ok3576_boot_p3_i77_test.img`（64 MiB，I77 开机 Logo）+ 出厂原版 `ok3576_boot_p3_factory.img` + **ESP32-S3 Matter 门锁固件 `door_lock_esp32s3.bin`（1.6 MiB）** + Logo + 校验清单 |
 | `src/ha-matter-server/` | **Home Assistant Matter Server 8.1.2 完整源码**（python-matter-server，Apache-2.0） |
 | `src/ha-core-2026.12.3-src.tar.gz` | **Home Assistant Core 2026.12.3 完整源码包**（35 MiB / 31337 文件，Apache-2.0；与板端 `/userdata/ha-rootfs/usr/src/homeassistant` 同版本 tag `88cf139e`） |
 | `src/ha-matter-server-8.1.2-src.tar.gz` | **python-matter-server 8.1.2 完整源码包**（237 KiB / 151 文件，Apache-2.0；同时保留 `src/ha-matter-server/` 便于 pip 直接安装） |

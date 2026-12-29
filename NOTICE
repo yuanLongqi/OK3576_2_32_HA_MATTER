@@ -20,10 +20,11 @@ Copyright 2026 OK3576 HA Matter SDK Contributors
         源码位于 /userdata/ha-rootfs/usr/src/homeassistant，内含 Matter 集成
         (homeassistant/components/matter/)。本目录为对应版本完整源码。
 
-3. ESP Matter doorlock 示例 (src/esp32_matter_lock/)
+3. ESP Matter doorlock 示例与固件 (src/esp32_matter_lock/、firmware/door_lock_esp32s3.bin)
    上游：https://github.com/espressif/esp-matter/tree/main/examples/door_lock
    协议：CC0 / Public Domain（保留各源文件头部声明）
-   说明：ESP32 Matter 门锁端参考源码，需配合 Espressif ESP-IDF + esp-matter SDK 编译。
+   说明：ESP32-S3 Matter 门锁端参考源码与实机编译产物（TEST_PRODUCT，1.6 MiB），
+        需配合 Espressif ESP-IDF + esp-matter SDK 编译；不参与 OK3576-C 主板部署。
 
 4. 飞凌 OK3576-C 出厂 boot 分区与 Logo 资源 (firmware/)
    来源：Forlinx OK3576-C V1.2 出厂固件分区备份（用户实机授权提供）

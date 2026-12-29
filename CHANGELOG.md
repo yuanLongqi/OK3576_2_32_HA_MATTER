@@ -3,7 +3,7 @@
 ## 1.0.0 (2026-12-29)
 
 - 首次从 OK3576-C V1.2 实机工程抽离完整可部署资料包
-- 包含实机验证通过 boot p3 测试镜像（I77 Logo，sha256 `3918c3ee...`）与出厂原版备份
+- 包含实机验证通过 boot p3 测试镜像（I77 Logo，sha256 `3918c3ee...`）、出厂原版备份，以及 ESP32-S3 Matter 门锁固件 `door_lock_esp32s3.bin`（1.6 MiB，sha256 `853f36ce...`）
 - 包含 python-matter-server 8.1.2 完整源码（151 文件，237 KiB 压缩包）与 HA Core 2026.12.3 完整源码包（31337 文件 / 228.9 MiB，压缩后 35 MiB，与板端 `/userdata/ha-rootfs/usr/src/homeassistant` 同版本）
 - 适配裸机/桌面版 Linux 上官方 HA 容器镜像解包 chroot 的运行形态
 - 包含 HUD（Tkinter + 原生 C X11 MIT-SHM 摄像头预览）与 ESP32 Matter 门锁参考源码

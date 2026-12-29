@@ -6,8 +6,27 @@
 |---|---|---|
 | `ok3576_boot_p3_i77_test.img` | 64 MiB | **测试镜像（推荐）**：出厂 boot 分区 + I77 开机 Logo，实机验证启动正常（sha256 `3918c3ee...`） |
 | `ok3576_boot_p3_factory.img` | 64 MiB | **出厂原版备份**：用于回滚 / 生成自定义 Logo 镜像 |
+| `door_lock_esp32s3.bin` | 1.6 MiB (1,646,464 B) | **ESP32-S3 Matter 门锁固件**：esp-matter `door_lock` 示例编译产物（TEST_PRODUCT，Wi-Fi + DoorLock cluster 257，开锁后约 5 秒自动落锁，sha256 `853f36ce...`） |
 | `i77_logo.bmp` | 360054 B | 400×300 24bpp 开机 Logo（同时用于 U-Boot 与内核阶段） |
 | `sha256sums.txt` | - | 校验清单 |
+
+## ESP32-S3 门锁固件烧录（可选，部署主板不需要）
+
+⚠️ **风险提醒**：烧录会擦写门锁 flash，请先确认芯片型号与分区布局，并备份原有固件/NVS 凭据，
+否则已配网的 Matter 凭据会丢失，需要重新配网。
+
+```bash
+# 需安装 esptool（Python）
+python3 -m pip install esptool
+# 读取芯片信息确认 ESP32-S3
+esptool.py --port <LOCK_SERIAL_PORT> chip_id
+# 烧录（应用偏移以原工程分区表为准，esp-matter door_lock 通常为 0x10000）
+esptool.py --chip esp32s3 --port <LOCK_SERIAL_PORT> write_flash 0x10000 \
+  firmware/door_lock_esp32s3.bin
+```
+
+配网后门锁作为 Matter 配件接入 `matter-server`，HUD 通过 node 1 / ep 1 / cluster 257 控制；
+PIN 凭据由 `SetCredential` 写入（见 `src/esp32_matter_lock/README.md`）。
 
 ## 重要说明
 
