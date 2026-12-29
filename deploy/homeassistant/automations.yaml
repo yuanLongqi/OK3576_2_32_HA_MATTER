@@ -1,0 +1,98 @@
+# Matter 门锁掉线 / 上线 / 重启 / RSSI 走弱记录
+# 把本文件内容合并到 /userdata/homeassistant/automations.yaml（先备份）
+# 实体名 lock.test_product 请按实际配网后的实体 ID 替换
+- id: matter_lock_offline_log
+  alias: "Matter 门锁掉线记录"
+  description: "Matter 门锁实体变为 unavailable（断网/掉线）时写入 Logbook、持久通知和 /config/matter_watch.log"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: lock.test_product
+      to: "unavailable"
+      for:
+        seconds: 5
+  conditions: []
+  actions:
+    - action: logbook.log
+      data:
+        name: "Matter 门锁"
+        message: "门锁掉线（unavailable）"
+        entity_id: lock.test_product
+    - action: shell_command.matter_log
+      data:
+        tag: "OFFLINE"
+        msg: "lock.test_product -> unavailable"
+    - action: persistent_notification.create
+      data:
+        title: "Matter 门锁掉线"
+        notification_id: matter_lock_offline
+        message: "Matter 门锁已掉线，时间 {{ now().strftime('%Y-%m-%d %H:%M:%S') }}，请检查设备网络/电源。"
+
+- id: matter_lock_online_log
+  alias: "Matter 门锁上线记录"
+  description: "Matter 门锁从 unavailable 恢复时记录日志"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: lock.test_product
+      from: "unavailable"
+  conditions: []
+  actions:
+    - action: logbook.log
+      data:
+        name: "Matter 门锁"
+        message: "门锁恢复上线，当前状态 {{ states('lock.test_product') }}"
+        entity_id: lock.test_product
+    - action: shell_command.matter_log
+      data:
+        tag: "ONLINE"
+        msg: "lock.test_product -> {{ states('lock.test_product') }}"
+    - action: persistent_notification.dismiss
+      data:
+        notification_id: matter_lock_offline
+
+- id: matter_lock_reboot_log
+  alias: "Matter 门锁重启记录"
+  description: "门锁 RebootCount 增加时记录（固件重启日志）"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: sensor.test_product_reboot_count
+  conditions:
+    - condition: template
+      value_template: >-
+        {{ trigger.from_state is not none and trigger.to_state is not none
+           and trigger.from_state.state | is_number and trigger.to_state.state | is_number
+           and trigger.to_state.state | int > trigger.from_state.state | int }}
+  actions:
+    - action: logbook.log
+      data:
+        name: "Matter 门锁"
+        message: "门锁设备重启，累计重启 {{ states('sensor.test_product_reboot_count') }} 次"
+        entity_id: sensor.test_product_reboot_count
+    - action: shell_command.matter_log
+      data:
+        tag: "REBOOT"
+        msg: "reboot_count -> {{ states('sensor.test_product_reboot_count') }}"
+
+- id: matter_lock_rssi_weak_log
+  alias: "Matter 门锁 WiFi 信号弱记录"
+  description: "门锁 Wi-Fi RSSI 持续低于 -80dBm 1 分钟时记录"
+  mode: single
+  triggers:
+    - trigger: numeric_state
+      entity_id: sensor.test_product_wi_fi_rssi
+      below: -80
+      for:
+        minutes: 1
+  conditions: []
+  actions:
+    - action: logbook.log
+      data:
+        name: "Matter 门锁"
+        message: "Wi-Fi 信号弱：{{ states('sensor.test_product_wi_fi_rssi') }}"
+        entity_id: sensor.test_product_wi_fi_rssi
+    - action: shell_command.matter_log
+      data:
+        tag: "RSSI_WEAK"
+        msg: "rssi={{ states('sensor.test_product_wi_fi_rssi') }}"

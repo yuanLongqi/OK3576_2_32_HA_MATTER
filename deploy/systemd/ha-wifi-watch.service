@@ -1,0 +1,6 @@
+[Unit]
+Description=OK3576-C Wi-Fi reconnect watchdog (one-shot)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ha-wifi-watch.sh

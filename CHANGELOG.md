@@ -1,0 +1,12 @@
+# Changelog
+
+## 1.0.0 (2026-12-29)
+
+- 首次从 OK3576-C V1.2 实机工程抽离完整可部署资料包
+- 包含实机验证通过 boot p3 测试镜像（I77 Logo，sha256 `3918c3ee...`）与出厂原版备份
+- 包含 python-matter-server 8.1.2 与 HA Core 2026.12.3 Matter 集成上游源码
+- 包含 HUD（Tkinter + 原生 C X11 MIT-SHM 摄像头预览）与 ESP32 Matter 门锁参考源码
+- 提供幂等安装/回滚/卸载脚本、systemd 单元、HA 自动化、固件补丁工具与自检脚本
+- 提供 5 段已脱敏实机演示视频（不含截图）
+- 全仓库脱敏：不含真实 IP、自定义端口、Wi-Fi 凭据、PIN、主机名与个人信息
+- 开源协议：Apache License 2.0

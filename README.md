@@ -1,0 +1,93 @@
+# OK3576-C HA + Matter SDK
+
+> 面向飞凌 **OK3576-C V1.2（RK3576，ARM64，Ubuntu 24.04）** 的 Home Assistant + Matter 门锁 + 7 寸触摸屏 HUD + CAM1 实时预览完整资料包。
+> 目标是：**新手拿到即可手动部署，或直接把本仓库交给 AI 协助部署**；所有配置参数化，不含作者真实 IP、自定义端口、Wi-Fi 口令与 PIN。
+
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+
+---
+
+## 1. 这套资料包里有什么
+
+| 目录 | 内容 |
+|---|---|
+| `firmware/` | **实机验证过的测试固件镜像**：`ok3576_boot_p3_i77_test.img`（64 MiB，I77 开机 Logo）+ 出厂原版 `ok3576_boot_p3_factory.img` + Logo + 校验清单 |
+| `src/ha-matter-server/` | **Home Assistant Matter Server 8.1.2 完整源码**（python-matter-server，Apache-2.0） |
+| `src/ha-core/homeassistant/components/matter/` | **HA Core 2026.12.3 Matter 集成源码**（Apache-2.0） |
+| `src/hud/` | 板端 1024×600 Tkinter 触摸 HUD `gui.py` + 原生 C X11/MIT-SHM 摄像头预览 `cam_display.c` + Makefile |
+| `src/esp32_matter_lock/` | ESP32 Matter Door Lock 端参考源码（Espressif esp-matter，CC0） |
+| `deploy/` | 一键安装 `install.sh`、回滚 `rollback.sh`、卸载 `uninstall.sh`、systemd 单元、启动脚本、HA 自动化、Docker 兼容配置、FIT Logo 补丁工具 |
+| `tools/` | PC 端 SSH/串口/诊断/抓屏辅助脚本（均通过环境变量配置，无硬编码地址） |
+| `tests/` | 板端自检 `smoke_test.sh`、固件 FIT/RSCE 校验 `verify_image.py` |
+| `demos/` | **5 段已脱敏实机验收视频**（仅 MP4，无截图） |
+| `docs/` | 新手手动部署、AI 协助部署、固件烧录与回滚、排障手册、验收清单、架构说明 |
+
+## 2. 硬件与软件基线
+
+- 开发板：Forlinx OK3576-C V1.2（RK3576，4×A72 + 4×A53，6 TOPS NPU，2GB LPDDR4 + eMMC）
+- 系统：出厂 Ubuntu 24.04.2 LTS / Linux 6.1.84 aarch64（Debian 系）
+- 屏幕：7" MIPI 1024×600，触摸 `edt-ft5x06`（`/dev/input/event5`）
+- 摄像头：**CAM1 / OV13855**（MIPI 4-lane，13MP RAW10@30fps）；CAM5 默认 OV5645，不支持 OV13855
+- 服务栈：HA 2026.12.3（chroot 运行）+ python-matter-server 8.1.2 + Tk HUD + Xorg(-dpms) + 原生 C 预览
+- 开源协议：**Apache License 2.0**（第三方组件声明见 `NOTICE`）
+
+## 3. 三步快速开始
+
+### 步骤 1：准备参数（本地，勿提交）
+
+```bash
+cp deploy/config/board.env.example deploy/config/board.env
+# 编辑 board.env，填写 <BOARD_IP>、<BOARD_PASSWORD>、<WIFI_SSID>、<YOUR_PIN> 等
+```
+
+### 步骤 2：部署到板端
+
+```bash
+# 方式 A：板端直接执行（把本仓库拷贝到 /userdata/ok3576-sdk）
+cd /userdata/ok3576-sdk && bash deploy/install.sh
+
+# 方式 B：PC 端 SSH 执行（Debian/Ubuntu PC；RHEL 系同样用 ssh/scp）
+BOARD_HOST=<BOARD_IP> BOARD_USER=root python3 tools/board_ssh.py \
+  "cd /userdata/ok3576-sdk && bash deploy/install.sh"
+```
+
+> ⚠️ **风险提醒**：`install.sh` 会写入 `/usr/local/bin`、`/etc/systemd/system` 并重启服务；执行前自动备份到 `/userdata/ok3576-sdk-backup/<时间戳>/`，回滚见 `deploy/rollback.sh`。
+> 烧录 p3 分区属于不可逆操作，务必先读 `docs/04_固件烧录与回滚.md`。
+
+### 步骤 3：验收
+
+```bash
+bash tests/smoke_test.sh
+python3 tests/verify_image.py
+```
+
+对照 `demos/` 视频和 `docs/06_验收清单.md` 确认 HUD、Matter 门锁、CAM1 预览正常。
+
+## 4. 文档导航
+
+- [00_新手部署总览](docs/00_新手部署总览.md) —— 选择部署路径、时间线、常见坑
+- [01_硬件与前置条件](docs/01_硬件与前置条件.md)
+- [02_手动部署指南](docs/02_手动部署指南.md) —— 逐条命令 + 配置片段 + 验证
+- [03_AI协助部署指南](docs/03_AI协助部署指南.md) —— 可直接复制给 AI 的任务 Prompt
+- [04_固件烧录与回滚](docs/04_固件烧录与回滚.md) —— ⚠️ 含备份/dd/验签说明
+- [05_故障排查手册](docs/05_故障排查手册.md) —— 实机踩坑根因与修复
+- [06_验收清单](docs/06_验收清单.md)
+- [ARCHITECTURE](docs/ARCHITECTURE.md) —— 启动链路与数据流
+
+## 5. 推送到 Gitee
+
+本仓库已配置远端：
+
+```bash
+git remote -v
+# origin  git@gitee.com:yuanlongqi/ok3576_2_32_-ha_-matter_-sdk.git (fetch/push)
+
+git add . && git commit -m "feat: OK3576-C HA Matter SDK 完整资料包"
+git push -u origin main
+```
+
+> 若本机未配置 Gitee SSH 密钥，请先 `ssh-keygen` 并在 Gitee 账户添加公钥；大文件（两个 64 MiB 镜像）上传较慢，可选启用 Gitee LFS 或仅保留 `ok3576_boot_p3_i77_test.img`。
+
+## 6. 协议与致谢
+
+本项目采用 [Apache License 2.0](LICENSE)。上游依赖与许可证见 [NOTICE](NOTICE)。

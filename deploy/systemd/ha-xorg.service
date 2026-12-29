@@ -1,0 +1,14 @@
+[Unit]
+Description=OK3576-C Xorg for HA HUD (no DPMS)
+After=systemd-user-sessions.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/Xorg :0 -screen 0 1024x600x24 -dpms -s off -nolisten tcp -ac
+Restart=always
+RestartSec=2
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

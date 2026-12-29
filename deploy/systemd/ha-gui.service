@@ -1,0 +1,19 @@
+[Unit]
+Description=OK3576-C Home Assistant Touch HUD
+After=ha-xorg.service matter-server.service homeassistant-chroot.service
+Wants=ha-xorg.service
+
+[Service]
+Type=simple
+Environment=DISPLAY=:0
+Environment=HA_HTTP_PORT=8123
+Environment=MATTER_WS_PORT=5580
+EnvironmentFile=-/etc/default/ok3576-ha-matter.env
+ExecStartPre=/usr/local/bin/ha-gui-start.sh
+ExecStart=/usr/bin/python3 /userdata/ha-gui/gui.py
+Restart=always
+RestartSec=3
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

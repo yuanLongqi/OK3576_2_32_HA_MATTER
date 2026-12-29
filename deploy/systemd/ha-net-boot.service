@@ -1,0 +1,12 @@
+[Unit]
+Description=OK3576-C non-blocking network boot helper
+DefaultDependencies=no
+Before=network-online.target matter-server.service homeassistant-chroot.service
+
+[Service]
+Type=simple
+ExecStart=/bin/sh -c 'rfkill unblock wifi 2>/dev/null || true; nmcli radio wifi on 2>/dev/null || true; nmcli dev connect wlan0 2>/dev/null || true; exit 0'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

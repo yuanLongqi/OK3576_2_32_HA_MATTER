@@ -1,0 +1,18 @@
+[Unit]
+Description=Open Home Foundation Matter Server (python-matter-server 8.1.2)
+After=ha-net-boot.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=MATTER_VENV=/userdata/matter-venv
+Environment=MATTER_WS_PORT=5580
+Environment=MATTER_STORAGE=/userdata/matter-data
+EnvironmentFile=-/etc/default/ok3576-ha-matter.env
+ExecStart=/usr/local/bin/matter-start.sh
+Restart=always
+RestartSec=5
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,5 @@
+# 追加到 /userdata/homeassistant/configuration.yaml（先备份原文件）
+# 用于把 Matter 门锁掉线/上线事件写入 /config/matter_watch.log
+shell_command:
+  matter_log: >-
+    sh -c 'printf "%s | %s | %s\n" "$(date "+%Y-%m-%d %H:%M:%S")" "{{ tag }}" "{{ msg }}" >> /config/matter_watch.log'

@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# 本地私密配置（禁止提交真实 IP / 口令 / PIN）
+deploy/config/board.env
+src/hud/config.json
+src/hud/loc.json
+src/hud/weather.json
+*.bak
+*.bak_*
+.env
+
+# 系统 / 编辑器
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# 运行产物
+*.log
+/tmp/
+tools/pc_frames/
+demos/*.tmp.mp4

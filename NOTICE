@@ -1,0 +1,39 @@
+OK3576 HA Matter SDK
+Copyright 2026 OK3576 HA Matter SDK Contributors
+
+本仓库采用 Apache License 2.0 开源协议（详见 LICENSE）。
+
+第三方组件与上游来源声明
+========================
+
+1. python-matter-server (src/ha-matter-server/)
+   上游：https://github.com/home-assistant-libs/python-matter-server
+   版本：8.1.2（tag 8.1.2）
+   协议：Apache License 2.0（保留 src/ha-matter-server/LICENSE）
+   说明：Home Assistant Matter Server 服务源码，实机运行于 /userdata/matter-venv。
+
+2. Home Assistant Core - Matter 集成 (src/ha-core/homeassistant/components/matter/)
+   上游：https://github.com/home-assistant/core
+   版本：2026.12.3（tag 2026.12.3）
+   协议：Apache License 2.0（保留 src/ha-core/UPSTREAM_LICENSE.md）
+   说明：HA Matter 集成（lock/cluster/设备发现/实体映射）。
+
+3. ESP Matter doorlock 示例 (src/esp32_matter_lock/)
+   上游：https://github.com/espressif/esp-matter/tree/main/examples/door_lock
+   协议：CC0 / Public Domain（保留各源文件头部声明）
+   说明：ESP32 Matter 门锁端参考源码，需配合 Espressif ESP-IDF + esp-matter SDK 编译。
+
+4. 飞凌 OK3576-C 出厂 boot 分区与 Logo 资源 (firmware/)
+   来源：Forlinx OK3576-C V1.2 出厂固件分区备份（用户实机授权提供）
+   说明：仅包含 U-Boot FIT 容器内的 kernel / dtb / resource(logo) 结构，
+        不含飞凌专有文档或源码。产品资料请访问飞凌官方在线文档：
+        https://forlinx-book.yuque.com/rh74yu/ok3576
+
+5. 项目自研部分（deploy/、src/hud/、tools/、tests/、docs/）
+   协议：Apache License 2.0
+
+隐私声明
+========
+本仓库已移除所有真实 IP 地址、自定义端口、Wi-Fi 凭据、PIN 码、主机名与个人信息；
+示例配置统一使用 <BOARD_IP> / <WIFI_SSID> / <YOUR_PIN> 等占位符。
+演示视频仅用于功能展示，已对状态栏 IP、位置与用户名做遮挡处理。

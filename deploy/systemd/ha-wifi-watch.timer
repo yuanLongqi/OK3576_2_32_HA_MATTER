@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Wi-Fi watchdog every 60s
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=60s
+Unit=ha-wifi-watch.service
+
+[Install]
+WantedBy=timers.target

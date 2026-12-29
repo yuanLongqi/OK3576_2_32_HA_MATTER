@@ -1,0 +1,15 @@
+[Unit]
+Description=Home Assistant Container-in-chroot (OK3576-C)
+After=ha-net-boot.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=TZ=Asia/Shanghai
+Environment=HA_ROOTFS=/userdata/ha-rootfs
+ExecStart=/usr/local/bin/ha-chroot-start.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
