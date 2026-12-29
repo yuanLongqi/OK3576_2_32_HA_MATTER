@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OK3576-C HA + Matter SDK — 审核结论（一页版）</title>
+<style>
+  @page { size: A4 portrait; margin: 12mm 13mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eef1f5; color: #16202c; font: 12px/1.55 "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; }
+  .page { width: 210mm; min-height: 297mm; margin: 16px auto; padding: 13mm 14mm; background: #fff; box-shadow: 0 4px 24px rgba(0,0,0,.08); }
+  h1 { font-size: 19px; margin: 0 0 4px; letter-spacing: .2px; }
+  .sub { color: #5a6b7d; font-size: 11px; margin-bottom: 10px; }
+  .badge { display: inline-block; background: #0f7b52; color: #fff; padding: 2px 9px; border-radius: 3px; font-weight: 700; font-size: 11px; margin-right: 6px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px 16px; background: #f4f7fa; border-left: 3px solid #1f7ae0; padding: 7px 11px; margin-bottom: 11px; font-size: 11px; }
+  h2 { font-size: 13px; margin: 12px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #d8e0e9; color: #14406b; }
+  table { width: 100%; border-collapse: collapse; font-size: 10.8px; }
+  th, td { border: 1px solid #dbe2ea; padding: 4px 7px; text-align: left; vertical-align: top; }
+  th { background: #eef3f8; font-weight: 600; white-space: nowrap; }
+  td.ok { color: #0f7b52; font-weight: 600; white-space: nowrap; }
+  ul { margin: 5px 0 0; padding-left: 18px; }
+  li { margin-bottom: 3px; }
+  code { background: #f1f4f8; padding: 1px 4px; border-radius: 2px; font-family: Consolas, "Courier New", monospace; font-size: 10.5px; }
+  pre { background: #f5f7fa; border: 1px solid #dbe2ea; padding: 7px 9px; margin: 5px 0 0; font-size: 10.5px; line-height: 1.5; overflow-x: auto; }
+  .note { background: #fff8e8; border-left: 3px solid #d89a1c; padding: 6px 10px; margin-top: 8px; font-size: 10.8px; }
+  .foot { margin-top: 10px; padding-top: 6px; border-top: 1px solid #d8e0e9; color: #6b7c8e; font-size: 10px; display: flex; justify-content: space-between; }
+  @media print { body { background: #fff; } .page { margin: 0; box-shadow: none; padding: 0; width: auto; min-height: auto; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>OK3576-C HA + Matter SDK — 仓库审核结论</h1>
+  <div class="sub"><span class="badge">审核通过 · 可交付部署</span>一页版 / 2026-12-29 · 面向团队同步</div>
+  <div class="meta">
+    <span><b>仓库</b>：gitee.com/yuanlongqi/ok3576_2_32_-ha_-matter_-sdk</span>
+    <span><b>分支/Commit</b>：main / <code>5248fd5</code></span>
+    <span><b>协议</b>：Apache-2.0（公开）</span>
+    <span><b>规模</b>：222 文件 / 208 MiB</span>
+  </div>
+
+  <h2>1. 定位与交付范围</h2>
+  面向飞凌 OK3576-C V1.2（RK3576 / Ubuntu 24.04 / Linux 6.1.84）的裸机 / 桌面版 Linux 上 Home Assistant + Matter + 7 寸触摸 HUD + CAM1 预览完整资料包。<b>部署范围仅主板侧</b>（HA chroot + matter-server + HUD + boot 测试固件），不要求编译/烧录门锁设备端；另附 ESP32-S3 门锁固件与 esp-matter SDK 供设备端复现。新手可按文档手动部署，或把 <code>docs/03_AI协助部署指南.md</code> 交给 AI 协助部署。
+
+  <h2>2. 关键资产与校验</h2>
+  <table>
+    <tr><th>资产</th><th>说明</th><th>规模</th><th>校验</th></tr>
+    <tr><td><code>firmware/ok3576_boot_p3_i77_test.img</code></td><td>实机验证 boot p3 测试镜像（I77 Logo）</td><td>64 MiB</td><td class="ok">sha256 3918c3ee…</td></tr>
+    <tr><td><code>firmware/ok3576_boot_p3_factory.img</code></td><td>出厂原版回滚镜像</td><td>64 MiB</td><td class="ok">OK</td></tr>
+    <tr><td><code>firmware/door_lock_esp32s3.bin</code></td><td>ESP32-S3 Matter 门锁固件（TEST_PRODUCT，5s 自动落锁）</td><td>1.6 MiB</td><td class="ok">sha256 853f36ce…</td></tr>
+    <tr><td><code>src/ha-core-2026.12.3-src.tar.gz</code></td><td>HA Core 完整源码（与板端 /userdata/ha-rootfs/usr/src/homeassistant 同版本）</td><td>31,337 文件 / 35 MiB</td><td class="ok">gzip OK</td></tr>
+    <tr><td><code>src/ha-matter-server-8.1.2-src.tar.gz</code></td><td>python-matter-server 8.1.2 完整源码</td><td>151 文件 / 237 KiB</td><td class="ok">gzip OK</td></tr>
+    <tr><td><code>src/esp-matter-sdk-src.tar.gz</code></td><td>esp-matter SDK + connectedhomeip（commit 59574f3f）</td><td>6,613 文件 / 39 MiB</td><td class="ok">gzip OK</td></tr>
+    <tr><td><code>deploy/</code> <code>src/hud/</code> <code>tools/</code> <code>tests/</code></td><td>幂等安装/回滚/卸载、systemd、HA 自动化、HUD、自检</td><td>12 个脚本</td><td class="ok">语法/编译 OK</td></tr>
+    <tr><td><code>demos/</code></td><td>5 段已脱敏实机验收视频（无截图）</td><td>2.4 MiB</td><td class="ok">12/12 全量 OK</td></tr>
+  </table>
+
+  <h2>3. 审核方法与结论（全新 clone 复核）</h2>
+  <table>
+    <tr><th>审核项</th><th>结果</th></tr>
+    <tr><td>Gitee 全新 clone</td><td class="ok">通过</td><td>13.9s 成功，HEAD 与远端一致，工作区干净</td></tr>
+    <tr><td>脚本语法与权限</td><td class="ok">通过</td><td>12/12 <code>.sh</code> 为 <code>100755</code>，<code>bash -n</code> 通过，Python 编译通过</td></tr>
+    <tr><td>完整性校验</td><td class="ok">通过</td><td><code>firmware/sha256sums.txt</code> 4/4；<code>SHA256SUMS.txt</code> 12/12；3 个 tar.gz <code>gzip -t</code> 通过</td></tr>
+    <tr><td>板端交叉验证</td><td class="ok">通过</td><td>5 个服务 active；Xorg/Python/cam_display/event5/video-camera0/ha-rootfs/init 路径存在；matter-server 8.1.2 + chip-core 2025.7.0 一致</td></tr>
+    <tr><td>隐私脱敏</td><td class="ok">通过</td><td>真实 IP / PIN / Wi-Fi 凭据 / 个人路径 / 主机名全仓为 0；视频已遮挡 IP、位置、端口、用户名</td></tr>
+    <tr><td>协议与文档</td><td class="ok">通过</td><td>Gitee API 识别 Apache-2.0、public；README + docs/00~06 + ARCHITECTURE + 验收清单齐全</td></tr>
+  </table>
+
+  <h2>4. 审核中发现并已修复的问题</h2>
+  <ul>
+    <li><b>ha-xorg.service 参数错误</b>：<code>-s off</code> / <code>-screen 0 1024x600x24</code> 与 Xorg 语法不符，已改为板端实测 <code>/usr/bin/Xorg :0 -ac -dpms -s 0 -nolisten tcp -novtswitch</code>。</li>
+    <li><b>smoke_test.sh 假通过</b>：固件校验路径错误且 <code>|| true</code> 掩盖失败，已修正。</li>
+    <li><b>脚本缺可执行位</b>：12 个 <code>.sh</code> 全部设为 <code>100755</code>。</li>
+    <li><b>CRLF 破坏校验清单</b>：Windows 换行致 Linux 板端 <code>sha256sum -c</code> 失败，<code>.gitattributes</code> 强制 <code>eol=lf</code>，新 clone 验证 <code>CR=0</code>。</li>
+    <li><b>文档过期引用 / 缺全量校验</b>：修正 docs/02、docs/03 旧路径；新增根目录 <code>SHA256SUMS.txt</code>。</li>
+  </ul>
+
+  <h2>5. 部署三步与已知边界</h2>
+  <pre>cp deploy/config/board.env.example deploy/config/board.env   # 填 &lt;BOARD_IP&gt; 等，勿提交
+bash deploy/install.sh                                      # 自动备份至 /userdata/ok3576-sdk-backup/&lt;时间戳&gt;/
+sha256sum -c SHA256SUMS.txt &amp;&amp; bash tests/smoke_test.sh      # 验收</pre>
+  <div class="note">
+    <b>回滚</b>：<code>bash deploy/rollback.sh &lt;备份目录&gt;</code>；烧录 p3 前务必按 <code>docs/04_固件烧录与回滚.md</code> 备份。
+    <b>网络边界</b>：不拉取第三方源码仓库，但需联网装系统包（apt/dnf）与 PyPI 二进制依赖（含 home-assistant-chip-core aarch64 wheel 32.2 MiB）。
+    <b>设备端边界</b>：烧录门锁固件会擦写 NVS 需重新配网；禁止高频压测门锁（HUD 已加 1.2s 冷却规避）。
+  </div>
+
+  <div class="foot"><span>OK3576-C HA + Matter SDK · 审核结论一页版</span><span>Commit 5248fd5 · Apache-2.0</span></div>
+</div>
+</body>
+</html>

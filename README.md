@@ -76,6 +76,7 @@ python3 tests/verify_image.py
 - [05_故障排查手册](docs/05_故障排查手册.md) —— 实机踩坑根因与修复
 - [06_验收清单](docs/06_验收清单.md)
 - [ARCHITECTURE](docs/ARCHITECTURE.md) —— 启动链路与数据流
+- [审核结论（一页版）](docs/审核结论_一页版.md) —— 团队同步用（另有可打印 [HTML 版](docs/审核结论_一页版.html)）
 
 ## 5. 推送到 Gitee
 
