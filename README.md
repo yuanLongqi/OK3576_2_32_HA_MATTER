@@ -16,7 +16,8 @@
 | `src/ha-core-2026.12.3-src.tar.gz` | **Home Assistant Core 2026.12.3 完整源码包**（35 MiB / 31337 文件，Apache-2.0；与板端 `/userdata/ha-rootfs/usr/src/homeassistant` 同版本 tag `88cf139e`） |
 | `src/ha-matter-server-8.1.2-src.tar.gz` | **python-matter-server 8.1.2 完整源码包**（237 KiB / 151 文件，Apache-2.0；同时保留 `src/ha-matter-server/` 便于 pip 直接安装） |
 | `src/hud/` | 板端 1024×600 Tkinter 触摸 HUD `gui.py` + 原生 C X11/MIT-SHM 摄像头预览 `cam_display.c` + Makefile |
-| `src/esp32_matter_lock/` | ESP32 Matter Door Lock 端参考源码（Espressif esp-matter，CC0） |
+| `src/esp-matter-sdk-src.tar.gz` | **Espressif esp-matter SDK 源码包**（39 MiB / 6,613 文件，含 connectedhomeip 子模块，commit `59574f3f`，Apache-2.0） |
+| `src/esp32_matter_lock/` | ESP32-S3 Matter Door Lock 端参考源码（Espressif esp-matter，CC0） |
 | `deploy/` | 一键安装 `install.sh`、回滚 `rollback.sh`、卸载 `uninstall.sh`、systemd 单元、启动脚本、HA 自动化、Docker 兼容配置、FIT Logo 补丁工具 |
 | `tools/` | PC 端 SSH/串口/诊断/抓屏辅助脚本（均通过环境变量配置，无硬编码地址） |
 | `tests/` | 板端自检 `smoke_test.sh`、固件 FIT/RSCE 校验 `verify_image.py` |

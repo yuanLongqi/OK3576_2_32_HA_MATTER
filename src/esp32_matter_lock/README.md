@@ -28,8 +28,9 @@ idf.py build
 idf.py -p <SERIAL_PORT> flash monitor
 ```
 
-> 本目录只包含示例核心 `.cpp` 文件，不含 ESP-IDF/esp-matter 完整工程与头文件。
-> 完整工程请从上游获取：https://github.com/espressif/esp-matter/tree/main/examples/door_lock
+> 本目录只包含示例核心 `.cpp` 文件；完整 esp-matter SDK（含 connectedhomeip 子模块，
+> commit `59574f3f`）已打包在 `src/esp-matter-sdk-src.tar.gz`（39 MiB / 6613 文件），
+> 解压后即可在 `examples/door_lock` 下编译。ESP-IDF v5.5.5 需另行安装。
 
 ## 与 HUD 对接要点
 
