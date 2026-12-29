@@ -1,7 +1,7 @@
 # Gitee 仓库设置字段（可直接复制填写）
 
 > 说明：仓库内 `README.md`、`LICENSE`、`NOTICE`、`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`CITATION.cff`、`.gitee/ISSUE_TEMPLATE.md`、`.gitee/PULL_REQUEST_TEMPLATE.md` 已全部补齐。
-> 以下为 **Gitee 网页「仓库设置」** 中无法通过 Git 提交修改的字段，建议逐项复制填写。
+> **状态**：下表「仓库介绍」「仓库主页」「标签」已通过 Gitee API 填写完成（Gitee 会将部分标签自动规范化为小写，如 `homeassistant`、`rk3576`）。以下内容保留作为后续维护参考。
 
 ## 1. 基本信息
 
