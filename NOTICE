@@ -12,11 +12,13 @@ Copyright 2026 OK3576 HA Matter SDK Contributors
    协议：Apache License 2.0（保留 src/ha-matter-server/LICENSE）
    说明：Home Assistant Matter Server 服务源码，实机运行于 /userdata/matter-venv。
 
-2. Home Assistant Core - Matter 集成 (src/ha-core/homeassistant/components/matter/)
+2. Home Assistant Core 完整源码 (src/ha-core/)
    上游：https://github.com/home-assistant/core
-   版本：2026.12.3（tag 2026.12.3）
-   协议：Apache License 2.0（保留 src/ha-core/UPSTREAM_LICENSE.md）
-   说明：HA Matter 集成（lock/cluster/设备发现/实体映射）。
+   版本：2026.12.3（tag 2026.12.3，commit 88cf139e2cae5a6b00e7c4ee747b0cf28178b572）
+   协议：Apache License 2.0（保留 LICENSE.md）
+   说明：板端裸机/桌面版 Linux 上以官方 HA 容器镜像解包方式运行，
+        源码位于 /userdata/ha-rootfs/usr/src/homeassistant，内含 Matter 集成
+        (homeassistant/components/matter/)。本目录为对应版本完整源码。
 
 3. ESP Matter doorlock 示例 (src/esp32_matter_lock/)
    上游：https://github.com/espressif/esp-matter/tree/main/examples/door_lock

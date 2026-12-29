@@ -113,19 +113,19 @@ fi
 mkdir -p /userdata/matter-data
 log "matter-server 版本: $("$VENV/bin/matter-server" --version 2>/dev/null || echo unknown)"
 
-# ---------- 4) HA Matter 集成（仅当 chroot 已存在时同步） ----------
-if [ -d "$HA_ROOTFS/usr/lib/python3.13/site-packages/homeassistant/components/matter" ]; then
-    DST="$HA_ROOTFS/usr/lib/python3.13/site-packages/homeassistant/components/matter"
-elif [ -d "$HA_ROOTFS/usr/local/lib/python3.12/site-packages/homeassistant/components/matter" ]; then
-    DST="$HA_ROOTFS/usr/local/lib/python3.12/site-packages/homeassistant/components/matter"
+# ---------- 4) HA Core 源码（官方容器镜像解包布局：/usr/src/homeassistant） ----------
+# 默认不同步整包 229MB 源码，避免覆盖正在运行的 HA；需要时设 SYNC_HA_CORE=1
+HA_SRC="$HA_ROOTFS/usr/src/homeassistant"
+if [ "${SYNC_HA_CORE:-0}" = "1" ]; then
+    if [ -d "$HA_SRC" ]; then
+        warn "即将用仓库内 HA Core 2026.12.3 源码覆盖 $HA_SRC（建议先手动备份）"
+        cp -a "$ROOT_DIR/src/ha-core/." "$HA_SRC/"
+        log "已同步 HA Core 源码到 $HA_SRC"
+    else
+        warn "未找到 $HA_SRC；请先解包官方 HA 容器镜像到 $HA_ROOTFS"
+    fi
 else
-    DST=""
-fi
-if [ -n "$DST" ]; then
-    log "同步 HA Matter 集成到 $DST"
-    cp -a "$ROOT_DIR/src/ha-core/homeassistant/components/matter/." "$DST/"
-else
-    warn "未定位到 HA chroot 内 Matter 集成目录；若使用官方 HA 容器请跳过此步"
+    log "跳过 HA Core 源码同步（保留板端现有源码；设 SYNC_HA_CORE=1 开启）"
 fi
 
 # ---------- 5) 启动脚本 ----------
