@@ -22,6 +22,9 @@ Thumbs.db
 .idea/
 *.swp
 
+# HA Core 完整源码以单文件压缩包分发，避免 31337 个小文件拖慢 Git
+src/ha-core/
+
 # 运行产物
 *.log
 /tmp/

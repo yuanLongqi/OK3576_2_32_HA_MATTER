@@ -47,7 +47,8 @@ multi-user.target
 | `firmware/ok3576_boot_p3_i77_test.img` | `/dev/mmcblk2p3`（需备份后 dd） |
 | `src/hud/gui.py`, `cam_display.c` | `/userdata/ha-gui/` |
 | `src/ha-matter-server/` | pip 安装至 `/userdata/matter-venv` |
-| `src/ha-core/`（完整 HA Core 2026.12.3） | HA chroot 内 `/userdata/ha-rootfs/usr/src/homeassistant/`（默认不同步，设 `SYNC_HA_CORE=1` 开启） |
+| `src/ha-core-2026.12.3-src.tar.gz`（完整 HA Core 2026.12.3） | HA chroot 内 `/userdata/ha-rootfs/usr/src/homeassistant/`（默认不同步，设 `SYNC_HA_CORE=1` 解包） |
+| `src/ha-matter-server-8.1.2-src.tar.gz` | 与 `src/ha-matter-server/` 同源，pip 安装至 `/userdata/matter-venv` |
 | `deploy/scripts/*.sh` | `/usr/local/bin/` |
 | `deploy/systemd/*` | `/etc/systemd/system/` |
 | `deploy/config/daemon.json` | `/etc/docker/daemon.json` |

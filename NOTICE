@@ -12,7 +12,7 @@ Copyright 2026 OK3576 HA Matter SDK Contributors
    协议：Apache License 2.0（保留 src/ha-matter-server/LICENSE）
    说明：Home Assistant Matter Server 服务源码，实机运行于 /userdata/matter-venv。
 
-2. Home Assistant Core 完整源码 (src/ha-core/)
+2. Home Assistant Core 完整源码 (src/ha-core-2026.12.3-src.tar.gz)
    上游：https://github.com/home-assistant/core
    版本：2026.12.3（tag 2026.12.3，commit 88cf139e2cae5a6b00e7c4ee747b0cf28178b572）
    协议：Apache License 2.0（保留 LICENSE.md）

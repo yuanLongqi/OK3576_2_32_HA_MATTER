@@ -116,11 +116,13 @@ log "matter-server 版本: $("$VENV/bin/matter-server" --version 2>/dev/null || 
 # ---------- 4) HA Core 源码（官方容器镜像解包布局：/usr/src/homeassistant） ----------
 # 默认不同步整包 229MB 源码，避免覆盖正在运行的 HA；需要时设 SYNC_HA_CORE=1
 HA_SRC="$HA_ROOTFS/usr/src/homeassistant"
+HA_TGZ="$ROOT_DIR/src/ha-core-2026.12.3-src.tar.gz"
 if [ "${SYNC_HA_CORE:-0}" = "1" ]; then
     if [ -d "$HA_SRC" ]; then
-        warn "即将用仓库内 HA Core 2026.12.3 源码覆盖 $HA_SRC（建议先手动备份）"
-        cp -a "$ROOT_DIR/src/ha-core/." "$HA_SRC/"
-        log "已同步 HA Core 源码到 $HA_SRC"
+        warn "即将用仓库内 HA Core 2026.12.3 源码包覆盖 $HA_SRC（建议先手动备份）"
+        mkdir -p "$HA_SRC"
+        tar -xzf "$HA_TGZ" -C "$HA_SRC"
+        log "已解包 HA Core 源码到 $HA_SRC"
     else
         warn "未找到 $HA_SRC；请先解包官方 HA 容器镜像到 $HA_ROOTFS"
     fi

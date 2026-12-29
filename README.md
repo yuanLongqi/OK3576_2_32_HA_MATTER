@@ -13,7 +13,8 @@
 |---|---|
 | `firmware/` | **实机验证过的测试固件镜像**：`ok3576_boot_p3_i77_test.img`（64 MiB，I77 开机 Logo）+ 出厂原版 `ok3576_boot_p3_factory.img` + Logo + 校验清单 |
 | `src/ha-matter-server/` | **Home Assistant Matter Server 8.1.2 完整源码**（python-matter-server，Apache-2.0） |
-| `src/ha-core/` | **Home Assistant Core 2026.12.3 完整源码**（229 MiB / 31337 文件，Apache-2.0；与板端 `/userdata/ha-rootfs/usr/src/homeassistant` 同版本 tag `88cf139e`，内含 Matter 集成） |
+| `src/ha-core-2026.12.3-src.tar.gz` | **Home Assistant Core 2026.12.3 完整源码包**（35 MiB / 31337 文件，Apache-2.0；与板端 `/userdata/ha-rootfs/usr/src/homeassistant` 同版本 tag `88cf139e`） |
+| `src/ha-matter-server-8.1.2-src.tar.gz` | **python-matter-server 8.1.2 完整源码包**（237 KiB / 151 文件，Apache-2.0；同时保留 `src/ha-matter-server/` 便于 pip 直接安装） |
 | `src/hud/` | 板端 1024×600 Tkinter 触摸 HUD `gui.py` + 原生 C X11/MIT-SHM 摄像头预览 `cam_display.c` + Makefile |
 | `src/esp32_matter_lock/` | ESP32 Matter Door Lock 端参考源码（Espressif esp-matter，CC0） |
 | `deploy/` | 一键安装 `install.sh`、回滚 `rollback.sh`、卸载 `uninstall.sh`、systemd 单元、启动脚本、HA 自动化、Docker 兼容配置、FIT Logo 补丁工具 |
