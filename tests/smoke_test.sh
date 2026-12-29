@@ -32,6 +32,10 @@ check 'readlink /sys/bus/i2c/devices/3-0036/driver 2>/dev/null | grep -q ov13855
 check 'test -e /dev/video-camera0' "/dev/video-camera0 存在"
 
 echo "=== 5. 固件与日志 ==="
-check 'sha256sum -c /userdata/ok3576-sdk/sha256sums.txt 2>/dev/null || true' "固件校验（如已拷贝 firmware/）"
+if [ -f /userdata/ok3576-sdk/firmware/sha256sums.txt ]; then
+    (cd /userdata/ok3576-sdk/firmware && sha256sum -c sha256sums.txt >/dev/null 2>&1) && pass "固件 sha256 校验" || fail "固件 sha256 校验"
+else
+    echo "  [SKIP] 固件校验（板端未拷贝 firmware/）"
+fi
 check 'test -s /tmp/gui_events.log' "HUD 事件日志有记录"
 echo "=== 完成；详细排障见 docs/05_故障排查手册.md ==="

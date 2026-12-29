@@ -5,7 +5,7 @@ Conflicts=getty@tty1.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/Xorg :0 -screen 0 1024x600x24 -dpms -s off -nolisten tcp -ac
+ExecStart=/usr/bin/Xorg :0 -ac -dpms -s 0 -nolisten tcp -novtswitch
 Restart=always
 RestartSec=2
 Nice=-5
