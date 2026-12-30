@@ -1685,28 +1685,89 @@ def touch_reader_loop():
     except Exception:
         return
     slots = {}
-    stable = {}   # slot -> (x, y, 首次静止时间)：识别不释放的黏滞鬼触
-    ghost_pts = []  # 已确认的鬼点坐标（近期），不允许作为手势起点
+    stable = {}   # slot -> (x, y, 首次静止时间)：清理长期不释放的黏滞鬼触
+    ghost_pts = []  # 已判定为鬼点的坐标（近期），禁止作为新手势起点
     cur = 0
     active = None
+    btn_touch_1 = False  # 本帧是否出现 BTN_TOUCH=1（ft5x06 仅鬼触帧带此信号）
     buf = b''
     start_ts = time.time()
     # 实时触摸/事件流：OK3576_TOUCH_STREAM=1 时把每帧真实触点与手势落盘
     raw_stream = os.environ.get('OK3576_TOUCH_STREAM') == '1'
     rate_n = 0
     rate_t = time.time()
+
+    def finish(now):
+        nonlocal active
+        if active is None:
+            return
+        dx = active['x'] - active['x0']
+        dy = active['y'] - active['y0']
+        dt = now - active['t0']
+        pg = state.get('page')
+        gesture = None
+        if dy <= -40 and (pg == 'lock' or abs(dy) > abs(dx) * 0.9):
+            gesture = ('swipe', 'up')
+        elif dy >= 40 and abs(dy) > abs(dx) * 1.2:
+            gesture = ('swipe', 'down')
+        elif abs(dx) >= 70 and abs(dx) > abs(dy) * 1.6:
+            gesture = ('swipe', 'next' if dx < 0 else 'prev')
+        elif abs(dx) < 45 and abs(dy) < 45 and dt < 2.5:
+            gesture = ('tap', int(active['x0']), int(active['y0']))
+        if gesture is not None:
+            if gesture[0] == 'swipe':
+                state['touches'].append(('swipe', gesture[1],
+                                         int(active['x0']), int(active['y0'])))
+            else:
+                state['touches'].append(gesture)
+            state['touch_stream'].append(('gesture', gesture, round(now, 3)))
+            if raw_stream:
+                try:
+                    with open('/tmp/gui_touch_stream.log', 'a') as f:
+                        f.write('%s %s %s\n' % (time.strftime('%H:%M:%S'), gesture[0],
+                                                gesture[1] if len(gesture) > 1 else ''))
+                except Exception:
+                    pass
+        active = None
+
     while True:
         try:
-            r, _, _ = select.select([fd], [], [], 1.0)
+            r, _, _ = select.select([fd], [], [], 0.5)
             if not r:
                 continue
-            data = os.read(fd, 24 * 256)
-            if not data:
-                time.sleep(0.2)
+            # 一次排空内核缓冲，避免空闲几分钟后积压的鬼触帧被重放导致卡顿
+            chunks = []
+            while True:
+                try:
+                    data = os.read(fd, 24 * 2048)
+                except BlockingIOError:
+                    break
+                if not data:
+                    break
+                chunks.append(data)
+                if len(data) < 24 * 2048:
+                    break
+            if not chunks:
+                time.sleep(0.1)
                 continue
-            buf += data
+            raw = b''.join(chunks)
+            # 按事件自带时间戳丢弃 0.5s 前的旧事件，只保留最近完整帧
+            now_ev = time.time()
+            frames = []
+            frame = []
+            for k in range(len(raw) // 24):
+                tv_sec, tv_usec, _ty, _co, _va = _st.unpack_from('llHHi', raw, k * 24)
+                if now_ev - (tv_sec + tv_usec / 1e6) > 0.5:
+                    frame = []
+                    continue
+                frame.append(raw[k * 24:(k + 1) * 24])
+                if _ty == 0:
+                    frames.append(frame)
+                    frame = []
+            buf = b''.join(b''.join(f) for f in frames[-16:])
         except Exception:
-            time.sleep(0.5)
+            buf = b''
+            time.sleep(0.2)
             continue
         # 开机 3s 内忽略触摸驱动残留/鬼触，避免误入 CAM1 详情页
         if time.time() - start_ts < 3.0:
@@ -1736,12 +1797,25 @@ def touch_reader_loop():
                     s['x'] = va
                 elif co == 0x36 or co == 1:
                     s['y'] = va
-            elif ty == 1:  # EV_KEY: BTN_TOUCH=0 是驱动明确抬手信号
+            elif ty == 1:  # EV_KEY: BTN_TOUCH
                 if co == 330 and va == 0:
                     slots.clear()
                     stable.clear()
+                    btn_touch_1 = False
+                    finish(time.time())
+                elif co == 330 and va == 1:
+                    btn_touch_1 = True
             elif ty == 0:  # SYN_REPORT
                 now = time.time()
+                if btn_touch_1:
+                    # ft5x06 实测：BTN_TOUCH=1 只出现在驱动插入的鬼触帧，整帧丢弃
+                    for s in slots.values():
+                        if 'x' in s and 'y' in s:
+                            ghost_pts.append((s['x'], s['y'], now))
+                    slots.clear()
+                    stable.clear()
+                    btn_touch_1 = False
+                    continue
                 ghost_pts = [(gx, gy, gt) for (gx, gy, gt) in ghost_pts if now - gt < 120]
                 real = []
                 stuck = False
@@ -1752,48 +1826,26 @@ def touch_reader_loop():
                     prev = stable.get(sid)
                     if prev is None or prev[0] != p[0] or prev[1] != p[1]:
                         stable[sid] = (p[0], p[1], now)
-                    elif now - prev[2] > 1.0:
-                        # 同一坐标静止超过 1s 且不释放 = 黏滞鬼触，清掉且不产生手势
+                    elif now - prev[2] > 1.5:
+                        # 同一坐标静止超 1.5s 仍不释放 = 黏滞鬼触
                         slots.pop(sid, None)
                         stable.pop(sid, None)
                         ghost_pts.append((p[0], p[1], now))
                         stuck = True
                         continue
                     real.append(p)
-                # 持续按下/鬼触卡住时强制超时释放，避免后续真触点被并入同一手势
                 if active is not None and now - active['t0'] > 2.5:
                     active = None
                 if stuck:
                     active = None
-                valid = False
-                if real:
-                    # 过滤近期已确认的鬼点坐标（24px 邻域）
-                    clean = [p for p in real
-                             if not any((p[0] - gp[0]) ** 2 + (p[1] - gp[1]) ** 2 <= 24 ** 2
-                                        for gp in ghost_pts)]
-                    if active is None:
-                        if clean:
-                            clean.sort(key=lambda p: -p[1])
-                            gx, gy = clean[0]
-                            active = {'x0': gx, 'y0': gy, 'x': gx, 'y': gy, 't0': now}
-                            valid = True
-                        else:
-                            # 全部落在鬼点坐标上：记住它，不建立手势
-                            for p in real:
-                                ghost_pts.append((p[0], p[1], now))
-                            active = None
-                    else:
-                        # 轨迹跟随：选与上一有效点最近的候选，100px 以外视为鬼点跳变
-                        cands = clean or real
-                        cands.sort(key=lambda p: (p[0] - active['x']) ** 2 + (p[1] - active['y']) ** 2)
-                        gx, gy = cands[0]
-                        if (gx - active['x']) ** 2 + (gy - active['y']) ** 2 <= 100 ** 2:
-                            active['x'] = gx
-                            active['y'] = gy
-                            valid = True
-                        else:
-                            ghost_pts.append((gx, gy, now))
-                    if valid:
+                clean = [p for p in real
+                         if not any((p[0] - gp[0]) ** 2 + (p[1] - gp[1]) ** 2 <= 24 ** 2
+                                    for gp in ghost_pts)]
+                if active is None:
+                    if clean:
+                        clean.sort(key=lambda p: -p[1])
+                        gx, gy = clean[0]
+                        active = {'x0': gx, 'y0': gy, 'x': gx, 'y': gy, 't0': now, 'miss': 0}
                         state['touch_stream'].append(('point', gx, gy, round(now, 3)))
                         if raw_stream:
                             try:
@@ -1801,34 +1853,28 @@ def touch_reader_loop():
                                     f.write('%s point %d,%d\n' % (time.strftime('%H:%M:%S'), gx, gy))
                             except Exception:
                                 pass
-                if not real and active is not None:
-                    dx = active['x'] - active['x0']
-                    dy = active['y'] - active['y0']
-                    dt = now - active['t0']
-                    pg = state.get('page')
-                    gesture = None
-                    if dy <= -40 and (pg == 'lock' or abs(dy) > abs(dx) * 0.9):
-                        gesture = ('swipe', 'up')
-                    elif dy >= 40 and abs(dy) > abs(dx) * 1.2:
-                        gesture = ('swipe', 'down')
-                    elif abs(dx) >= 70 and abs(dx) > abs(dy) * 1.6:
-                        gesture = ('swipe', 'next' if dx < 0 else 'prev')
-                    elif abs(dx) < 45 and abs(dy) < 45 and dt < 2.5:
-                        gesture = ('tap', int(active['x0']), int(active['y0']))
-                    if gesture is not None:
-                        if gesture[0] == 'swipe':
-                            state['touches'].append(('swipe', gesture[1],
-                                                     int(active['x0']), int(active['y0'])))
-                        else:
-                            state['touches'].append(gesture)
-                        state['touch_stream'].append(('gesture', gesture, round(now, 3)))
+                elif real:
+                    cands = clean or real
+                    cands.sort(key=lambda p: (p[0] - active['x']) ** 2 + (p[1] - active['y']) ** 2)
+                    gx, gy = cands[0]
+                    if (gx - active['x']) ** 2 + (gy - active['y']) ** 2 <= 45 ** 2:
+                        active['x'] = gx
+                        active['y'] = gy
+                        active['miss'] = 0
+                        state['touch_stream'].append(('point', gx, gy, round(now, 3)))
                         if raw_stream:
                             try:
                                 with open('/tmp/gui_touch_stream.log', 'a') as f:
-                                    f.write('%s %s %s\n' % (time.strftime('%H:%M:%S'), gesture[0], gesture[1] if len(gesture) > 1 else ''))
+                                    f.write('%s point %d,%d\n' % (time.strftime('%H:%M:%S'), gx, gy))
                             except Exception:
                                 pass
-                    active = None
+                    else:
+                        ghost_pts.append((gx, gy, now))
+                        active['miss'] = active.get('miss', 0) + 1
+                        if active['miss'] > 8:
+                            finish(now)  # 长时间无连续真触点，释放旧手势让下一次触摸能正常开始
+                else:
+                    finish(now)
         buf = buf[n * 24:]
 
 
