@@ -5,10 +5,30 @@
 | 文件 | 大小 | 说明 |
 |---|---|---|
 | `ok3576_boot_p3_i77_test.img` | 64 MiB | **测试镜像（推荐）**：出厂 boot 分区 + I77 开机 Logo，实机验证启动正常（sha256 `3918c3ee...`） |
+| `ok3576_hud_i77_v1.2.0.tar.gz` | 33 KiB | **HUD v1.2.0 固件包**：亮白 Apple 风格 8pt 网格 + `Author: I77` + CPU/GPU 负载 + CAM1 圆角铺满/暗部抬升 + 列表滚动 + 触摸鬼触修复；含板端已编译的 ARM64 `cam_display` 二进制与 `gui.py`（sha256 `14e0ef67...`） |
 | `ok3576_boot_p3_factory.img` | 64 MiB | **出厂原版备份**：用于回滚 / 生成自定义 Logo 镜像 |
 | `door_lock_esp32s3.bin` | 1.6 MiB (1,646,464 B) | **ESP32-S3 Matter 门锁固件**：esp-matter `door_lock` 示例编译产物（TEST_PRODUCT，Wi-Fi + DoorLock cluster 257，开锁后约 5 秒自动落锁，sha256 `853f36ce...`） |
 | `i77_logo.bmp` | 360054 B | 400×300 24bpp 开机 Logo（同时用于 U-Boot 与内核阶段） |
 | `sha256sums.txt` | - | 校验清单 |
+
+## 获取最新 v1.2.0 HUD：两种方法，二选一即可
+
+`ok3576_boot_p3_i77_test.img` 只是 boot p3 分区镜像（U-Boot/kernel/Logo），**不含用户空间 HUD**。要让新板子直接跑到最新 v1.2.0 界面，烧完 boot p3 镜像后，下面两种方法**任选其一，不要重复操作**：
+
+**方法一（推荐）：直接安装预编译 HUD 固件包**（无需在板端编译）
+```bash
+tar -xzf firmware/ok3576_hud_i77_v1.2.0.tar.gz -C /tmp/ok3576_hud
+cd /tmp/ok3576_hud && ./install_hud.sh
+```
+包内 `cam_display` 为板端已验证的 ARM64 aarch64 ELF 二进制（含 XShape 圆角、暗部抬升、亮度加权白平衡、等比铺满），`install_hud.sh` 会自动备份旧文件、校验 SHA256 并重启 `ha-gui.service`。
+
+**方法二：从源码在板端编译安装**（适合需要自行修改源码的场景）
+```bash
+cd src/hud && make && cp cam_display gui.py /userdata/ha-gui/
+chmod 755 /userdata/ha-gui/cam_display
+systemctl restart ha-gui.service
+```
+也可按 `docs/02_手动部署指南.md` 走 `deploy/install.sh` 全量部署；两种方式得到的 HUD 功能一致。
 
 ## ESP32-S3 门锁固件烧录（可选，部署主板不需要）
 
