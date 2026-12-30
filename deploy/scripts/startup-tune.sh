@@ -16,6 +16,8 @@ set -euo pipefail
 TS="$(date +%Y%m%d_%H%M%S)"
 VENV="/userdata/matter-venv"
 VI="$VENV/lib/python3.12/site-packages/matter_server/server/vendor_info.py"
+PAA="$VENV/lib/python3.12/site-packages/matter_server/server/helpers/paa_certificates.py"
+PAA_VER="$VENV/lib/python3.12/site-packages/credentials/development/paa-root-certs/.version"
 
 backup() {
     [ -f "$1" ] || return 0
@@ -25,6 +27,7 @@ backup() {
 
 echo "=== 1) 备份原文件 ==="
 backup "$VI"
+backup "$PAA"
 backup /usr/local/bin/wait-net.sh
 backup /usr/local/bin/matter-start.sh
 backup /etc/systemd/system/matter-server.service
@@ -52,6 +55,33 @@ print('[patch] vendor_info.py 已加缓存跳过与 5s 超时')
 PY
 else
     echo "[skip] vendor_info.py 已优化或不存在"
+fi
+
+echo "=== 2b) 给 paa_certificates.py 打 30 天缓存补丁 + 5s 超时（仅当未打过）==="
+if [ -f "$PAA" ] && ! grep -q "OK3576_PAA_CACHE_30D" "$PAA"; then
+    python3 - "$PAA" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+old = ('    if last_fetch and last_fetch > datetime.now(tz=UTC) - timedelta(days=1):\n'
+       '        LOGGER.info("Skip fetching certificates (already fetched within the last 24h).")')
+new = ('    # OK3576_PAA_CACHE_30D: PAA 根证书极少变动，缓存 30 天有效，避免冷启动阻塞 76s\n'
+       '    if last_fetch and last_fetch > datetime.now(tz=UTC) - timedelta(days=30):\n'
+       '        LOGGER.info("Skip fetching certificates (already fetched within the last 30d).")')
+assert old in s, "未匹配 fetch_certificates 的 24h 缓存判断"
+s = s.replace(old, new, 1)
+s = s.replace('ClientSession(raise_for_status=True)',
+              'ClientSession(raise_for_status=True, timeout=5)')
+open(p, 'w', encoding='utf-8').write(s)
+print('[patch] paa_certificates.py 已改为 30 天缓存 + 5s 超时')
+PY
+else
+    echo "[skip] paa_certificates.py 已优化或不存在"
+fi
+# 首次应用时刷新缓存标记，避免立刻再触发一次全量拉取
+if [ -f "$PAA_VER" ] && [ -f "$PAA" ] && grep -q "OK3576_PAA_CACHE_30D" "$PAA"; then
+    touch "$PAA_VER"
+    echo "[cache] 已刷新 PAA .version 时间戳"
 fi
 
 echo "=== 3) 替换 wait-net.sh（通用 IPv4，去掉硬编码 192. 网段）==="

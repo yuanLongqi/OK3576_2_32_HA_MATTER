@@ -643,6 +643,8 @@ class Dashboard:
         self.draw_overview()
         self.draw_cam_detail()
         self.set_page('overview')
+        # 清掉初始化期间可能排队的触摸事件，确保开机停在设备卡片页
+        state['touches'].clear()
         # touch now handled by touch_reader_loop (tap + swipe); X pointer bindings disabled
 
         self.root.after(100, self.tick_clock)
@@ -1581,6 +1583,7 @@ def touch_reader_loop():
     cur = 0
     active = None
     buf = b''
+    start_ts = time.time()
     while True:
         try:
             r, _, _ = select.select([fd], [], [], 1.0)
@@ -1593,6 +1596,12 @@ def touch_reader_loop():
             buf += data
         except Exception:
             time.sleep(0.5)
+            continue
+        # 开机 3s 内忽略触摸驱动残留/鬼触，避免误入 CAM1 详情页
+        if time.time() - start_ts < 3.0:
+            buf = b''
+            active = None
+            slots.clear()
             continue
         n = len(buf) // 24
         for k in range(n):
