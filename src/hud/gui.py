@@ -104,7 +104,7 @@ state = {
     'temp': None, 'hum': None, 'wcode': None, 'loc': DEFAULT_LOC.copy(), 'loc_ok': False,
     'ha': False, 'matter': False, 'ws': False, 'ip': '',
     'cpu': None, 'cpu_pct': None, 'gpu_pct': None, 'load': None, 'mem_pct': None, 'disk_pct': None, 'uptime': None, '_cpu_stat': None,
-    'log': '', 'events': deque(maxlen=6), 'dirty': True, 'err': '', 'err_until': 0,
+    'log': '', 'events': deque(maxlen=60), 'dirty': True, 'err': '', 'err_until': 0,
     'lock_ip': '', 'lock_ping': None, 'ping_fail': 0,
     'lock_raw': None, 'lock_raw_ts': 0.0,
     'touches': deque(),
@@ -687,6 +687,8 @@ class Dashboard:
         self.last_nav = 0.0
         self.cooldown_until = 0.0
         self._c_tw = self._c_st = self._c_te = self._c_log = None
+        self.dev_scroll = 0
+        self.log_scroll = 0
         self.hits = []
         self.tick_ids = []
         self.last_clock = ''
@@ -1120,12 +1122,22 @@ class Dashboard:
         except Exception:
             pass
 
-    def on_swipe(self, direction):
+    def on_swipe(self, direction, x0=None, y0=None):
         try:
             with open('/tmp/gui_touch.log', 'a') as f:
                 f.write('%s swipe %s page=%s\n' % (time.strftime('%H:%M:%S'), direction, self.page))
         except Exception:
             pass
+        # 列表区域内上下滑只滚动列表，不触发页面返回/详情
+        if x0 is not None and y0 is not None and direction in ('up', 'down'):
+            dx0, dy0, dx1, dy1 = self.DEV_BOX
+            if dx0 <= x0 <= dx1 and dy0 <= y0 <= dy1:
+                self.scroll_devices(direction)
+                return
+            lx0, ly0, lx1, ly1 = self.LOG_BOX
+            if lx0 <= x0 <= lx1 and ly0 <= y0 <= ly1:
+                self.scroll_log(direction)
+                return
         if direction == 'up':
             if self.page in ('lock', 'cam'):
                 self._auto_page = False
@@ -1163,6 +1175,25 @@ class Dashboard:
         elif self.page in ('lock', 'cam'):
             nd = devs[self.dev_idx]
             self.set_page('cam' if nd.get('type') == 'cam' else 'lock')
+
+    def scroll_devices(self, direction):
+        rows = 1 + len(state['onoff'])
+        max_scroll = max(0, rows - 2)
+        delta = 1 if direction == 'up' else -1
+        old = self.dev_scroll
+        self.dev_scroll = max(0, min(max_scroll, old + delta))
+        if self.dev_scroll != old:
+            self.shown_dev_key = None
+            self.redraw_devices(force=True)
+
+    def scroll_log(self, direction):
+        max_scroll = max(0, len(state['events']) - len(self.log_lines))
+        delta = 1 if direction == 'up' else -1
+        old = self.log_scroll
+        self.log_scroll = max(0, min(max_scroll, old + delta))
+        if self.log_scroll != old:
+            self._c_log = None
+            self.update_log()
 
     # ---------- touch ----------
     def hit_test(self, x, y):
@@ -1534,46 +1565,51 @@ class Dashboard:
         onoff = state['onoff']
         lock = state['lock_node']
         online = self.lock_online()
-        key = (self.busy, tuple((o['node'], o['ep'], o['on']) for o in onoff), bool(lock), state['lock'], online)
+        key = (self.busy, tuple((o['node'], o['ep'], o['on']) for o in onoff), bool(lock),
+               state['lock'], online, self.dev_scroll)
         if key == self.shown_dev_key and not force:
             return
         self.shown_dev_key = key
         c = self.c
         c.delete('devrow')
         self.hits = [h for h in self.hits if h[4] != 'switch']
+        rows = [('lock', None)] + [('onoff', o) for o in onoff]
+        self.dev_scroll = max(0, min(self.dev_scroll, max(0, len(rows) - 2)))
         y = 300
-        # lock row
-        c.create_polygon(chamfer(684, y, 984, y + 42, 10), fill=DEVROW_BG, outline=DARK_3, width=1, tags=('devrow',))
-        c.create_text(698, y + 21, text='DOOR LOCK', font=self.f_ui(11, 'bold'), fill=FG, anchor='w', tags=('devrow',))
-        st_col = {'locked': GREEN, 'unlocked': RED, 'transient': AMBER}.get(state['lock'], SLATE)
-        st_txt = {'locked': '已锁定', 'unlocked': '已解锁', 'transient': '动作中'}.get(state['lock'], '未知')
-        if not online:
-            st_col, st_txt = AMBER, '离线'
-        c.create_text(970, y + 21, text=st_txt, font=self.f_cjk(11, 'bold'), fill=st_col, anchor='e', tags=('devrow',))
-        y += 52
-        # onoff rows
-        for o in onoff[:2]:
+        for kind, o in rows[self.dev_scroll:self.dev_scroll + 2]:
             c.create_polygon(chamfer(684, y, 984, y + 42, 10), fill=DEVROW_BG, outline=DARK_3, width=1, tags=('devrow',))
-            c.create_text(698, y + 21, text='ONOFF  N%s' % o['node'], font=self.f_ui(11, 'bold'), fill=FG, anchor='w', tags=('devrow',))
-            x0, y0, x1, y1 = 914, y + 9, 976, y + 33
-            on = o['on']
-            c.create_polygon(chamfer(x0, y0, x1, y1, 8), fill=(SW_ON_BG if on else SW_OFF_BG),
-                             outline=(GREEN if on else DIM), width=1, tags=('devrow',))
-            c.create_text((x0 + x1) // 2, (y0 + y1) // 2, text=('ON' if on else 'OFF'), font=self.f_mono(9, 'bold'),
-                          fill=(SW_ON_FG if on else MUTED), tags=('devrow',))
-            self.hits.append((x0, y0, x1, y1, 'switch', o))
+            if kind == 'lock':
+                c.create_text(698, y + 21, text='DOOR LOCK', font=self.f_ui(11, 'bold'), fill=FG, anchor='w', tags=('devrow',))
+                st_col = {'locked': GREEN, 'unlocked': RED, 'transient': AMBER}.get(state['lock'], SLATE)
+                st_txt = {'locked': '已锁定', 'unlocked': '已解锁', 'transient': '动作中'}.get(state['lock'], '未知')
+                if not online:
+                    st_col, st_txt = AMBER, '离线'
+                c.create_text(970, y + 21, text=st_txt, font=self.f_cjk(11, 'bold'), fill=st_col, anchor='e', tags=('devrow',))
+            else:
+                c.create_text(698, y + 21, text='ONOFF  N%s' % o['node'], font=self.f_ui(11, 'bold'), fill=FG, anchor='w', tags=('devrow',))
+                x0, y0, x1, y1 = 914, y + 9, 976, y + 33
+                on = o['on']
+                c.create_polygon(chamfer(x0, y0, x1, y1, 8), fill=(SW_ON_BG if on else SW_OFF_BG),
+                                 outline=(GREEN if on else DIM), width=1, tags=('devrow',))
+                c.create_text((x0 + x1) // 2, (y0 + y1) // 2, text=('ON' if on else 'OFF'), font=self.f_mono(9, 'bold'),
+                              fill=(SW_ON_FG if on else MUTED), tags=('devrow',))
+                self.hits.append((x0, y0, x1, y1, 'switch', o))
             y += 52
-        c.itemconfigure(self.dev_empty, state=('hidden' if onoff else 'normal'))
+        c.itemconfigure(self.dev_empty, state=('hidden' if len(rows) > 1 else 'normal'))
 
     def update_log(self):
-        evs = list(state['events'])[-4:]
+        evs = list(state['events'])
         if not evs:
             evs = ['[boot] HUD ready · touch enabled', '[boot] lock control via matter-server WS']
-        while len(evs) < 4:
+        n = len(self.log_lines)
+        self.log_scroll = max(0, min(self.log_scroll, max(0, len(evs) - n)))
+        end = len(evs) - self.log_scroll
+        evs = evs[max(0, end - n):end]
+        while len(evs) < n:
             evs.insert(0, '')
         import re
         lines = []
-        for line in evs[-4:]:
+        for line in evs:
             # 保留时间戳，过滤内部协议字段，只呈现可读摘要
             m = re.match(r'^(\d{2}:\d{2})(?::\d{2})?\s+(.*)$', line)
             ts, msg = (m.group(1), m.group(2)) if m else ('', line)
@@ -1603,7 +1639,8 @@ class Dashboard:
                 if _ev[0] == 'tap':
                     self.direct_touch(_ev[1], _ev[2])
                 elif _ev[0] == 'swipe':
-                    self.on_swipe(_ev[1])
+                    self.on_swipe(_ev[1], _ev[2] if len(_ev) > 2 else None,
+                                  _ev[3] if len(_ev) > 3 else None)
         except Exception:
             pass
         self.root.after(20, self.drain_touches)
@@ -1779,7 +1816,11 @@ def touch_reader_loop():
                     elif abs(dx) < 45 and abs(dy) < 45 and dt < 2.5:
                         gesture = ('tap', int(active['x0']), int(active['y0']))
                     if gesture is not None:
-                        state['touches'].append(gesture)
+                        if gesture[0] == 'swipe':
+                            state['touches'].append(('swipe', gesture[1],
+                                                     int(active['x0']), int(active['y0'])))
+                        else:
+                            state['touches'].append(gesture)
                         state['touch_stream'].append(('gesture', gesture, round(now, 3)))
                         if raw_stream:
                             try:
