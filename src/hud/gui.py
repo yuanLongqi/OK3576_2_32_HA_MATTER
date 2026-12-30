@@ -52,6 +52,31 @@ RED = '#fb7185'
 AMBER = '#fbbf24'
 SLATE = '#64748b'
 
+# ---- theme: eink (default) / dark -----------------------------------------
+# 依据 Apple 流体界面设计指南：高对比无障碍、减弱动效、目的性简洁。
+# 墨水屏模拟：暖白纸底 + 低饱和墨色（Kaleido 3 风格），仅保留状态语义色。
+THEME = os.environ.get('OK3576_HUD_THEME', 'eink')
+EINK = THEME == 'eink'
+if EINK:
+    BG, GRID, CARD, CARD_EDGE, CARD_EDGE_DIM, HEAD_BG = (
+        '#f2efe8', '#f2efe8', '#fbf9f4', '#2b2a26', '#c9c4b8', '#e8e4da')
+    CYAN, BLUE, DIM, MUTED, FG, WHITE = (
+        '#1c1b18', '#3d4a52', '#8a877d', '#54524b', '#1c1b18', '#141310')
+    GREEN, RED, AMBER, SLATE = '#2f4f3a', '#7a3535', '#6b5a1f', '#9a968b'
+    HEAD_LINE, DARK_1, DARK_2, DARK_3, DARK_4 = (
+        '#c9c4b8', '#e8e4da', '#9a968b', '#b8b3a8', '#dcd7cc')
+    DARK_5, DARK_6, TRACK_BG, TRACK_IN, KNOB = (
+        '#ebe7de', '#e4dfd5', '#c9c4b8', '#b8b3a8', '#2b2a26')
+    ICON_W, ICON_D, BTN_BG, BTN_BUSY = '#fbf9f4', '#fbf9f4', '#e4dfd5', '#d8d1c2'
+    CAM_BG, DEVROW_BG = '#ebe7de', '#f5f2ea'
+else:
+    HEAD_LINE, DARK_1, DARK_2, DARK_3, DARK_4 = (
+        '#0e2a3a', '#050c15', '#0f2c3f', '#123247', '#08131f')
+    DARK_5, DARK_6, TRACK_BG, TRACK_IN, KNOB = (
+        '#0b1b2a', '#081c28', '#1d5540', '#0f3a2a', '#1fa45f')
+    ICON_W, ICON_D, BTN_BG, BTN_BUSY = '#ffffff', '#0b1622', '#0b2230', '#241d08'
+    CAM_BG, DEVROW_BG = '#05080d', '#0a1626'
+
 WMO = {0: '晴', 1: '晴间多云', 2: '多云', 3: '阴', 45: '雾', 48: '雾', 51: '毛毛雨', 53: '毛毛雨', 55: '毛毛雨',
        56: '冻雨', 57: '冻雨', 61: '小雨', 63: '中雨', 65: '大雨', 66: '冻雨', 67: '冻雨', 71: '小雪', 73: '中雪',
        75: '大雪', 77: '雪', 80: '阵雨', 81: '阵雨', 82: '强阵雨', 85: '阵雪', 86: '阵雪', 95: '雷雨', 96: '雷雨', 99: '雷雨'}
@@ -62,7 +87,7 @@ state = {
     'onoff': [], 'nodes': {},
     'temp': None, 'hum': None, 'wcode': None, 'loc': DEFAULT_LOC.copy(), 'loc_ok': False,
     'ha': False, 'matter': False, 'ws': False, 'ip': '',
-    'cpu': None, 'cpu_pct': None, 'mem_pct': None, 'disk_pct': None, 'uptime': None, '_cpu_stat': None,
+    'cpu': None, 'cpu_pct': None, 'load': None, 'mem_pct': None, 'disk_pct': None, 'uptime': None, '_cpu_stat': None,
     'log': '', 'events': deque(maxlen=6), 'dirty': True, 'err': '', 'err_until': 0,
     'lock_ip': '', 'lock_ping': None, 'ping_fail': 0,
     'lock_raw': None, 'lock_raw_ts': 0.0,
@@ -439,6 +464,11 @@ def sys_loop():
         except Exception:
             pass
         try:
+            la = open('/proc/loadavg').read().split()
+            state['load'] = (float(la[0]), float(la[1]), float(la[2]))
+        except Exception:
+            pass
+        try:
             mi = {}
             with open('/proc/meminfo') as f:
                 for line in f:
@@ -678,14 +708,14 @@ class Dashboard:
             c.create_line(0, y, self.W, y, fill=GRID, width=1, tags=('grid',))
         # header
         c.create_rectangle(0, 0, self.W, 52, fill=HEAD_BG, outline='', tags=('head',))
-        c.create_line(0, 52, self.W, 52, fill='#0e2a3a', width=1, tags=('head',))
+        c.create_line(0, 52, self.W, 52, fill=HEAD_LINE, width=1, tags=('head',))
         self.text(22, 12, '◢ OK3576-C', self.f_mono(15, 'bold'), CYAN)
         self.text(154, 16, '//  HOME MATRIX  v2.0', self.f_mono(11), DIM)
         # header status (updated later)
         self.h_ha = self.text(1012, 15, '● HA', self.f_mono(10, 'bold'), SLATE, anchor='e')
         self.h_matter = self.text(900, 15, '● MATTER', self.f_mono(10, 'bold'), SLATE, anchor='e')
         self.h_wifi = self.text(1012, 37, 'WLAN --', self.f_mono(10, 'bold'), MUTED, anchor='e')
-        self.h_res = self.text(824, 37, 'CPU --%  MEM --%  DISK --%', self.f_mono(10, 'bold'), MUTED, anchor='e')
+        self.h_res = self.text(838, 37, 'LOAD --  CPU --%', self.f_mono(10, 'bold'), MUTED, anchor='e')
         self.h_temp = self.text(592, 37, 'CPU --°C', self.f_mono(10, 'bold'), MUTED, anchor='e')
 
         # time panel
@@ -702,21 +732,21 @@ class Dashboard:
         # gauge
         self.cx, self.cy = 176, 348
         cx, cy = self.cx, self.cy
-        c.create_oval(cx - 84, cy - 84, cx + 84, cy + 84, fill='#050c15', outline='#0f2c3f', width=2)
-        c.create_oval(cx - 76, cy - 76, cx + 76, cy + 76, outline='#0b2030', width=1)
+        c.create_oval(cx - 84, cy - 84, cx + 84, cy + 84, fill=DARK_1, outline=DARK_2, width=2)
+        c.create_oval(cx - 76, cy - 76, cx + 76, cy + 76, outline=DARK_2, width=1)
         self.g_arc = c.create_arc(cx - 96, cy - 96, cx + 96, cy + 96, start=90, extent=359.9,
                                   style='arc', outline=CYAN, width=4)
         self.g_inner = c.create_arc(cx - 68, cy - 68, cx + 68, cy + 68, start=90, extent=359.9,
-                                    style='arc', outline='#123247', width=1)
+                                    style='arc', outline=DARK_3, width=1)
         for i in range(60):
             ang = math.radians(i * 6 - 90)
             r1 = 102
             r2 = 112 if i % 5 == 0 else 108
             self.tick_ids.append(c.create_line(cx + r1 * math.cos(ang), cy + r1 * math.sin(ang),
                                                cx + r2 * math.cos(ang), cy + r2 * math.sin(ang),
-                                               fill='#1a3546', width=2 if i % 5 == 0 else 1))
+                                               fill=DARK_3, width=2 if i % 5 == 0 else 1))
         # lock icon
-        self.icon_body = c.create_rectangle(cx - 32, cy + 2, cx + 32, cy + 40, fill='#08131f', outline=CYAN, width=3)
+        self.icon_body = c.create_rectangle(cx - 32, cy + 2, cx + 32, cy + 40, fill=DARK_4, outline=CYAN, width=3)
         self.icon_key1 = c.create_oval(cx - 6, cy + 12, cx + 6, cy + 24, fill=CYAN, outline='')
         self.icon_key2 = c.create_line(cx, cy + 22, cx, cy + 33, fill=CYAN, width=4)
         self.shack_locked = [
@@ -733,18 +763,18 @@ class Dashboard:
         rx = 318
         self.l_state_cn = self.text(rx, 210, '--', self.f_cjk(42, 'bold'), FG)
         self.l_state_en = self.text(rx + 2, 280, '', self.f_mono(15, 'bold'), FG)
-        self.c.create_line(rx, 306, 628, 306, fill='#123247', width=1)
+        self.c.create_line(rx, 306, 628, 306, fill=DARK_3, width=1)
         self.l_row1 = self.text(rx, 316, '', self.f_mono(9), DIM)
         self.l_row2 = self.text(rx, 336, '', self.f_mono(9), DIM)
         self.l_row3 = self.text(rx, 356, '', self.f_mono(9), DIM)
         # button
-        self.btn_bg = c.create_polygon(chamfer(rx, 452, 616, 502, 10), fill='#081c28', outline=CYAN, width=2, tags=('btn',))
+        self.btn_bg = c.create_polygon(chamfer(rx, 452, 616, 502, 10), fill=DARK_6, outline=CYAN, width=2, tags=('btn',))
         self.btn_txt = self.text((rx + 616) // 2, 477, '', self.f_cjk(15, 'bold'), CYAN, anchor='center')
         self.l_hint = self.text((rx + 616) // 2, 520, 'TOUCH CARD TO TOGGLE', self.f_mono(8), DIM, anchor='center')
         self.l_err = self.text(rx, 396, '', self.f_cjk(10), RED)
         self.t_touch = self.text(36, 506, 'TOUCH ft5x06  //  WAITING FOR INPUT', self.f_mono(8), DIM)
         # scan line inside lock card
-        self.scan = c.create_line(x0 + 4, y0 + 6, x1 - 4, y0 + 6, fill='#0c2a3a', width=1)
+        self.scan = c.create_line(x0 + 4, y0 + 6, x1 - 4, y0 + 6, fill=DARK_3, width=1)
 
         # telemetry card
         self.card(self.TELEM_BOX, 'SYSTEM TELEMETRY')
@@ -754,7 +784,7 @@ class Dashboard:
         for label, unit, idx in rows:
             self.text(684, y, label, self.f_mono(9), MUTED)
             v = self.text(988, y, '--', self.f_mono(10, 'bold'), FG, anchor='ne')
-            c.create_rectangle(684, y + 14, 988, y + 21, fill='#0b1b2a', outline='')
+            c.create_rectangle(684, y + 14, 988, y + 21, fill=DARK_5, outline='')
             fill = c.create_rectangle(684, y + 14, 684, y + 21, fill=CYAN, outline='')
             self.te_rows.append({'value': v, 'fill': fill, 'label': label})
             y += 38
@@ -783,9 +813,9 @@ class Dashboard:
         self.text(x0 + 16, y0 + 12, 'DEVICES  //  MATTER', self.f_mono(10, 'bold'), CYAN, tags=T)
         # compact inner card (250 high, shifted up to hug content)
         ix0, iy0, ix1, iy1 = 44, 210, 628, 460
-        c.create_polygon(chamfer(ix0, iy0, ix1, iy1, 14), fill='#0a1826', outline='#123247', width=2, tags=T)
+        c.create_polygon(chamfer(ix0, iy0, ix1, iy1, 14), fill=CARD, outline=DARK_3, width=2, tags=T)
         # vertical separator: left text column | right switch column
-        c.create_line(366, 228, 366, 444, fill='#123247', width=1, tags=T + ('ovsep',))
+        c.create_line(366, 228, 366, 444, fill=DARK_3, width=1, tags=T + ('ovsep',))
         # ---------- left column: text & hints ----------
         self.ov_name = self.text(76, 230, 'DOOR LOCK', self.f_mono(14, 'bold'), WHITE, tags=T)
         self.ov_meta = self.text(76, 256, '', self.f_mono(8), DIM, tags=T)
@@ -809,20 +839,20 @@ class Dashboard:
             return pts
 
         # track rim + track (both full capsules), centered on CY
-        c.create_polygon(rr(378, CY - 42, 614, CY + 42, 42), fill='#1d5540', outline='', tags=T + ('ovlockui', 'ovtrackrim'))
-        c.create_polygon(rr(380, CY - 40, 612, CY + 40, 40), fill='#0f3a2a', outline='', tags=T + ('ovlockui', 'ovtrack'))
+        c.create_polygon(rr(378, CY - 42, 614, CY + 42, 42), fill=TRACK_BG, outline='', tags=T + ('ovlockui', 'ovtrackrim'))
+        c.create_polygon(rr(380, CY - 40, 612, CY + 40, 40), fill=TRACK_IN, outline='', tags=T + ('ovlockui', 'ovtrack'))
         # knob rim + knob (both full capsules; travel 104px)
-        c.create_polygon(rr(386, CY - 34, 502, CY + 34, 34), fill='#1fa45f', outline='', tags=T + ('ovlockui', 'ovknob', 'ovknobrim'))
+        c.create_polygon(rr(386, CY - 34, 502, CY + 34, 34), fill=KNOB, outline='', tags=T + ('ovlockui', 'ovknob', 'ovknobrim'))
         c.create_polygon(rr(388, CY - 32, 500, CY + 32, 32), fill=GREEN, outline='', tags=T + ('ovlockui', 'ovknob', 'ovknobbody'))
         kcx, kcy = 444, CY
-        c.create_polygon(rr(kcx - 15, kcy - 5, kcx + 15, kcy + 15, 4), fill='#ffffff', outline='', tags=T + ('ovlockui', 'ovknob', 'ovkicon'))
-        c.create_oval(kcx - 3, kcy + 1, kcx + 3, kcy + 7, fill='#0b1622', outline='', tags=T + ('ovlockui', 'ovknob', 'ovkkey'))
-        c.create_line(kcx, kcy + 7, kcx, kcy + 11, fill='#0b1622', width=2, tags=T + ('ovlockui', 'ovknob', 'ovkkey'))
-        c.create_arc(kcx - 10, kcy - 24, kcx + 10, kcy - 4, start=0, extent=180, style='arc', outline='#ffffff', width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_closed'))
-        c.create_line(kcx - 10, kcy - 14, kcx - 10, kcy - 4, fill='#ffffff', width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_closed'))
-        c.create_line(kcx + 10, kcy - 14, kcx + 10, kcy - 4, fill='#ffffff', width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_closed'))
-        c.create_arc(kcx - 2, kcy - 26, kcx + 18, kcy - 6, start=0, extent=180, style='arc', outline='#ffffff', width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_open'))
-        c.create_line(kcx - 2, kcy - 16, kcx - 2, kcy - 4, fill='#ffffff', width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_open'))
+        c.create_polygon(rr(kcx - 15, kcy - 5, kcx + 15, kcy + 15, 4), fill=ICON_W, outline='', tags=T + ('ovlockui', 'ovknob', 'ovkicon'))
+        c.create_oval(kcx - 3, kcy + 1, kcx + 3, kcy + 7, fill=ICON_D, outline='', tags=T + ('ovlockui', 'ovknob', 'ovkkey'))
+        c.create_line(kcx, kcy + 7, kcx, kcy + 11, fill=ICON_D, width=2, tags=T + ('ovlockui', 'ovknob', 'ovkkey'))
+        c.create_arc(kcx - 10, kcy - 24, kcx + 10, kcy - 4, start=0, extent=180, style='arc', outline=ICON_W, width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_closed'))
+        c.create_line(kcx - 10, kcy - 14, kcx - 10, kcy - 4, fill=ICON_W, width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_closed'))
+        c.create_line(kcx + 10, kcy - 14, kcx + 10, kcy - 4, fill=ICON_W, width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_closed'))
+        c.create_arc(kcx - 2, kcy - 26, kcx + 18, kcy - 6, start=0, extent=180, style='arc', outline=ICON_W, width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_open'))
+        c.create_line(kcx - 2, kcy - 16, kcx - 2, kcy - 4, fill=ICON_W, width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_open'))
         # small end captions
         c.create_text(384, CY + 50, text='LOCK', font=self.f_mono(7), fill=DIM, anchor='nw', tags=T + ('ovlockui',))
         c.create_text(608, CY + 50, text='OPEN', font=self.f_mono(7), fill=DIM, anchor='ne', tags=T + ('ovlockui',))
@@ -832,7 +862,7 @@ class Dashboard:
         self.ov_dots = []
         for i in range(6):
             dx = (x0 + x1) // 2 - 40 + i * 16
-            self.ov_dots.append(c.create_oval(dx - 4, 482, dx + 4, 490, fill='#123247', outline='#123247', tags=T))
+            self.ov_dots.append(c.create_oval(dx - 4, 482, dx + 4, 490, fill=DARK_3, outline=DARK_3, tags=T))
         c.itemconfigure('ov', state='hidden')
 
 
@@ -846,7 +876,7 @@ class Dashboard:
         c.create_line(x1 - 40, y1, x1 - 12, y1, fill=CYAN, width=2, tags=T)
         self.text(x0 + 16, y0 + 12, 'CAMERA  //  OV13855 · CAM1', self.f_mono(10, 'bold'), CYAN, tags=T)
         self.text(x1 - 16, y0 + 12, '3A · 30FPS', self.f_mono(10, 'bold'), GREEN, anchor='ne', tags=T)
-        c.create_rectangle(55, 190, 615, 505, fill='#05080d', outline='#123247', width=1, tags=T)
+        c.create_rectangle(55, 190, 615, 505, fill=CAM_BG, outline=DARK_3, width=1, tags=T)
         self.cam_img_item = c.create_image(335, 347, tags=T)
         self.cam_status = self.text(55, 512, '3A 收敛中…', self.f_cjk(9), AMBER, tags=T)
         self.text(x1 - 16, 512, '左右滑动切换 · 上滑返回', self.f_cjk(8), DIM, anchor='ne', tags=T)
@@ -957,7 +987,7 @@ class Dashboard:
             else:
                 rel = '%d \u5c0f\u65f6\u524d' % (sec // 3600)
         if mode == 'locked':
-            kcol, tcol, krim, trim = GREEN, '#0f3a2a', '#1fa45f', '#1d5540'
+            kcol, tcol, krim, trim = GREEN, TRACK_IN, KNOB, TRACK_BG
         elif mode == 'unlocked':
             kcol, tcol, krim, trim = RED, '#3a1a1e', '#e0555f', '#5c2a31'
         elif mode == 'actuating':
@@ -999,8 +1029,8 @@ class Dashboard:
                 pass
         for i, dot in enumerate(self.ov_dots):
             if i < n:
-                c.itemconfigure(dot, state='normal', fill=(CYAN if i == self.dev_idx else '#123247'),
-                                outline=(CYAN if i == self.dev_idx else '#123247'))
+                c.itemconfigure(dot, state='normal', fill=(CYAN if i == self.dev_idx else DARK_3),
+                                outline=(CYAN if i == self.dev_idx else DARK_3))
             else:
                 c.itemconfigure(dot, state='hidden')
         st = 'normal' if n > 1 else 'hidden'
@@ -1360,19 +1390,21 @@ class Dashboard:
         mat = bool(state['matter'] and state['ws'])
         cpu = state['cpu']
         cpup = state.get('cpu_pct')
+        load = state.get('load')
         mem = state.get('mem_pct')
         disk = state.get('disk_pct')
         ip = state.get('ip') or ''
-        key = (ha, mat, cpu, ip, cpup, mem, disk)
+        key = (ha, mat, cpu, ip, cpup, load, mem, disk)
         if key == self._c_st:
             return
         self._c_st = key
         try:
-            res_txt = 'CPU %s  MEM %s  DISK %s' % (
-                ('%d%%' % cpup) if cpup is not None else '--%',
-                ('%.0f%%' % mem) if mem is not None else '--%',
-                ('%.0f%%' % disk) if disk is not None else '--%')
-            self.c.itemconfigure(self.h_res, text=res_txt, fill=(RED if (cpup is not None and cpup > 85) else MUTED))
+            load_txt = ('%.2f/%.2f' % (load[0], load[1])) if load else '--'
+            res_txt = 'LOAD %s  CPU %s' % (
+                load_txt,
+                ('%d%%' % cpup) if cpup is not None else '--%')
+            hot = (cpup is not None and cpup > 85) or (load and load[0] > 4.0)
+            self.c.itemconfigure(self.h_res, text=res_txt, fill=(RED if hot else MUTED))
         except Exception:
             pass
         c.itemconfigure(self.h_ha, text='● HA ' + ('ONLINE' if ha else 'OFFLINE'), fill=GREEN if ha else RED)
@@ -1421,7 +1453,7 @@ class Dashboard:
         c.itemconfigure(self.l_row3, text='TIMED INTERACTION 10s  //  WSS %d' % MATTER_WS_PORT)
         c.itemconfigure(self.l_err, text=err_txt)
         c.itemconfigure(self.btn_txt, text=hint, fill=col)
-        c.itemconfigure(self.btn_bg, outline=col, fill='#0b2230' if not self.busy else '#241d08')
+        c.itemconfigure(self.btn_bg, outline=col, fill=BTN_BG if not self.busy else BTN_BUSY)
         c.itemconfigure(self.l_hint, text='TOUCH CARD TO TOGGLE' if not self.busy else 'COMMAND IN FLIGHT…')
         # gauge + icon
         c.itemconfigure(self.g_arc, outline=col)
@@ -1482,7 +1514,7 @@ class Dashboard:
         self.hits = [h for h in self.hits if h[4] != 'switch']
         y = 300
         # lock row
-        c.create_polygon(chamfer(682, y, 990, y + 42, 8), fill='#0a1626', outline='#123247', width=1, tags=('devrow',))
+        c.create_polygon(chamfer(682, y, 990, y + 42, 8), fill=DEVROW_BG, outline=DARK_3, width=1, tags=('devrow',))
         c.create_text(694, y + 12, text='DOOR LOCK', font=self.f_mono(10, 'bold'), fill=FG, anchor='nw', tags=('devrow',))
         c.create_text(694, y + 27, text='node %s · ep %s · cluster 257' % ((lock['node'], lock['ep']) if lock else ('-', '-')),
                       font=self.f_mono(8), fill=DIM, anchor='nw', tags=('devrow',))
@@ -1494,7 +1526,7 @@ class Dashboard:
         y += 52
         # onoff rows
         for o in onoff[:2]:
-            c.create_polygon(chamfer(682, y, 990, y + 42, 8), fill='#0a1626', outline='#123247', width=1, tags=('devrow',))
+            c.create_polygon(chamfer(682, y, 990, y + 42, 8), fill=DEVROW_BG, outline=DARK_3, width=1, tags=('devrow',))
             c.create_text(694, y + 12, text='ONOFF  N%s' % o['node'], font=self.f_mono(10, 'bold'), fill=FG, anchor='nw', tags=('devrow',))
             c.create_text(694, y + 27, text='ep %s · cluster 6' % o['ep'], font=self.f_mono(8), fill=DIM, anchor='nw', tags=('devrow',))
             x0, y0, x1, y1 = 920, y + 9, 982, y + 33

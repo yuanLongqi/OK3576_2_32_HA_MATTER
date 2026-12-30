@@ -70,6 +70,14 @@ systemctl restart matter-server.service
 - `tools/gpu_probe.c`：EGL X11 + GLES3 绘制 1024×600，`180 帧 / 3.360s / 53.6 FPS`；
 - `src/hud/cam_display_gpu.c`：EGL/GLES2 着色器版摄像头预览，接口与 `cam_display.c` 一致，实测 `28.8fps`、CPU 6.6%（原 CPU 版 9.0%）；白平衡着色器尚需校准（当前偏紫），**未替换默认 `cam_display`**。
 
+## 3e. 顶部 CPU 负载 + 墨水屏主题（Apple 流体界面设计指南，2026-12-30）
+
+按已安装的 `apple-design`（Apple流体界面设计指南）八大原则落地：
+- **目的性 / 简洁**：顶部状态栏新增 `/proc/loadavg` 1/5 分钟负载（`LOAD 0.33/0.28  CPU 5%`），与 `CPU 42°C` 分行对齐、留白不重叠；移除网格线与扫描线动画（减弱动效），降低视觉噪声；
+- **高对比无障碍 / 文字活力**：默认主题切为 `OK3576_HUD_THEME=eink` 电子墨水模拟（暖白纸底 `#f2efe8` + 深墨字 `#1c1b18` + 低饱和墨绿/墨红/墨琥珀状态色，Kaleido 3 风格）；状态同时用文字（已锁定/动作中/离线）与颜色双重表达；
+- **即时响应**：触摸按下即 ripple，手势队列 20ms 消费；
+- **回退**：`OK3576_HUD_THEME=dark` 可切回原深色霓虹主题，代码内色值全部语义化（`HEAD_LINE` / `DARK_1..6` / `TRACK_BG` / `KNOB` 等 57 处）。
+
 ## 4. 回滚
 
 ```bash
