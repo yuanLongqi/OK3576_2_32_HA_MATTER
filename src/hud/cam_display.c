@@ -14,9 +14,14 @@
 static inline int cl(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
 
 int main(int argc, char **argv) {
-    if (argc < 6) { fprintf(stderr, "usage: %s x y w h fifo\n", argv[0]); return 1; }
+    /* usage: cam_display x y w h fifo [src_w src_h]
+       源 NV12 尺寸默认等于窗口尺寸；传入 src_w/src_h 时等比铺满窗口。 */
+    if (argc < 6) { fprintf(stderr, "usage: %s x y w h fifo [src_w src_h]\n", argv[0]); return 1; }
     int x = atoi(argv[1]), y = atoi(argv[2]), w = atoi(argv[3]), h = atoi(argv[4]);
     char *fifo = argv[5];
+    int sw = (argc >= 8) ? atoi(argv[6]) : w;
+    int sh = (argc >= 8) ? atoi(argv[7]) : h;
+    if (sw <= 0 || sh <= 0 || w <= 0 || h <= 0) return 1;
     Display *d = XOpenDisplay(NULL);
     if (!d) return 1;
     Window root = RootWindow(d, DefaultScreen(d));
@@ -53,7 +58,7 @@ int main(int argc, char **argv) {
         int v = (t < 48) ? (t * 72) / 48 : (72 + ((t - 48) * 147) / 171);
         ylut[i] = (unsigned char)cl(v + 16);
     }
-    size_t ys = (size_t)w * h, fsz = ys * 3 / 2;
+    size_t ys = (size_t)sw * sh, fsz = ys * 3 / 2;
     unsigned char *nv = malloc(fsz);
     unsigned char *dst = (unsigned char *)shm.shmaddr;
     int bpl = img->bytes_per_line;
@@ -71,49 +76,48 @@ int main(int argc, char **argv) {
         }
         const unsigned char *Y = nv, *UV = nv + ys;
         long su = 0, sv = 0, sc = 0;
-        for (int yy = 0; yy < h; yy += 4) {
-            const unsigned char *uv = UV + (size_t)(yy / 2) * w;
-            for (int xx = 0; xx < w; xx += 4) {
+        for (int yy = 0; yy < sh; yy += 4) {
+            const unsigned char *uv = UV + (size_t)(yy / 2) * sw;
+            for (int xx = 0; xx < sw; xx += 4) {
                 su += uv[0]; sv += uv[1]; sc++;
                 uv += 4;
             }
         }
-        int tdu = 128 - (int)(su / sc), tdv = 128 - (int)(sv / sc);
-        if (tdu > 20) tdu = 20; if (tdu < -20) tdu = -20;
-        if (tdv > 20) tdv = 20; if (tdv < -20) tdv = -20;
+        int tdu = 128 - (int)(su / sc);
+        int tdv = 128 - (int)(sv / sc);
+        if (tdu > 20) tdu = 20;
+        if (tdu < -20) tdu = -20;
+        if (tdv > 20) tdv = 20;
+        if (tdv < -20) tdv = -20;
         if (!wb_init) { wb_du = tdu; wb_dv = tdv; wb_init = 1; }
         else { wb_du += (tdu - wb_du + 7) / 8; wb_dv += (tdv - wb_dv + 7) / 8; }
-        for (int yy = 0; yy < h; yy += 2) {
-            unsigned char *p0 = dst + (size_t)yy * bpl;
-            unsigned char *p1 = p0 + bpl;
-            const unsigned char *y0 = Y + (size_t)yy * w;
-            const unsigned char *y1 = y0 + w;
-            const unsigned char *uv = UV + (size_t)(yy / 2) * w;
-            for (int xx = 0; xx < w; xx += 2) {
-                int y[4] = { y0[xx], y0[xx+1], y1[xx], y1[xx+1] };
-                /* 按亮度加权白平衡：中间调满额去绿，高光衰减避免窗户偏粉，暗部减半避免噪点染色 */
-                int yavg = (y[0] + y[1] + y[2] + y[3]) >> 2;
+        for (int dy = 0; dy < h; dy++) {
+            int sy = (dy * sh) / h;
+            if (sy >= sh) sy = sh - 1;
+            const unsigned char *yrow = Y + (size_t)sy * sw;
+            const unsigned char *uvrow = UV + (size_t)(sy / 2) * sw;
+            unsigned char *p = dst + (size_t)dy * bpl;
+            for (int dx = 0; dx < w; dx++) {
+                int sx = (dx * sw) / w;
+                if (sx >= sw) sx = sw - 1;
+                int yy = yrow[sx];
+                /* 按亮度加权白平衡：中间调满额去绿，高光衰减避免窗户偏粉，暗部减半 */
                 int wnum = 256;
-                if (yavg > 180) wnum = 256 - (179 * (yavg - 180)) / 55;
-                else if (yavg < 40) wnum = 128 + (128 * yavg) / 40;
+                if (yy > 180) wnum = 256 - (179 * (yy - 180)) / 55;
+                else if (yy < 40) wnum = 128 + (128 * yy) / 40;
                 if (wnum < 64) wnum = 64;
-                int U = uv[0] - 128 + ((wb_du * wnum) >> 8);
-                int V = uv[1] - 128 + ((wb_dv * wnum) >> 8);
-                int rv = (359 * V) >> 8;
-                int gu = -((88 * U + 183 * V) >> 8) - 3;
-                int bu = (454 * U) >> 8;
-                unsigned char *q[4] = { p0 + xx*4, p0 + (xx+1)*4, p1 + xx*4, p1 + (xx+1)*4 };
-                for (int k = 0; k < 4; k++) {
-                    int lum = ylut[y[k]]; /* 暗部抬升，高光保真 */
-                    int r = cl(lum + ((rv * 225) >> 8)); /* saturation 0.88 */
-                    int g = cl(lum + ((gu * 225) >> 8));
-                    int b = cl(lum + ((bu * 225) >> 8));
-                    q[k][0] = (unsigned char)b;
-                    q[k][1] = (unsigned char)g;
-                    q[k][2] = (unsigned char)r;
-                    q[k][3] = 0;
-                }
-                uv += 2;
+                int uidx = sx & ~1;
+                int U = uvrow[uidx] - 128 + ((wb_du * wnum) >> 8);
+                int V = uvrow[uidx + 1] - 128 + ((wb_dv * wnum) >> 8);
+                int lum = ylut[yy];
+                int r = cl(lum + ((359 * V) >> 8) * 225 / 256); /* saturation 0.88 */
+                int g = cl(lum - ((88 * U + 183 * V) >> 8) * 225 / 256 - 3);
+                int b = cl(lum + ((454 * U) >> 8) * 225 / 256);
+                unsigned char *q = p + dx * 4;
+                q[0] = (unsigned char)b;
+                q[1] = (unsigned char)g;
+                q[2] = (unsigned char)r;
+                q[3] = 0;
             }
         }
         XShmPutImage(d, win, gc, img, 0, 0, 0, 0, w, h, False);

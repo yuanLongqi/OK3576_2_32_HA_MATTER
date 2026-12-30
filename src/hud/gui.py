@@ -358,7 +358,8 @@ def start_cam_preview():
         env['DISPLAY'] = ':0'
         try:
             _cam_ff = subprocess.Popen(
-                ['/userdata/ha-gui/cam_display', '86', '227', str(CAM_DW), str(CAM_DH), CAM_FIFO],
+                ['/userdata/ha-gui/cam_display', '44', '208', '584', '328', CAM_FIFO,
+                 str(CAM_SRC_W), str(CAM_SRC_H)],
                 env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             time.sleep(0.15)
             _cam_v4l2 = subprocess.Popen(
@@ -743,6 +744,7 @@ class Dashboard:
         c.create_rectangle(0, 0, self.W, 48, fill=HEAD_BG, outline='', tags=('head',))
         c.create_line(0, 48, self.W, 48, fill=HEAD_LINE, width=1, tags=('head',))
         self.text(20, 14, 'OK3576-C', self.f_ui(16, 'bold'), CYAN)
+        self.text(132, 14, 'I77', self.f_ui(16, 'bold'), MUTED)
         self.h_ha = self.text(552, 17, '● HA', self.f_ui(11), SLATE, anchor='e')
         self.h_matter = self.text(654, 17, '● MATTER', self.f_ui(11), SLATE, anchor='e')
         self.h_res = self.text(836, 17, 'LOAD --  ·  CPU --%', self.f_ui(11), MUTED, anchor='e')
@@ -893,11 +895,11 @@ class Dashboard:
         x0, y0, x1, y1 = self.LOCK_BOX
         c.create_polygon(chamfer(x0, y0, x1, y1, CARD_R), fill=CARD, outline=CARD_EDGE, width=1, tags=T)
         self.text(x0 + 20, y0 + 13, 'CAM1 实时预览', self.f_cjk(11, 'bold'), MUTED, tags=T)
-        # 取景框与主卡同内边距，496x278 画面居中于框内
-        c.create_polygon(chamfer(44, 216, 628, 516, 14), fill=CAM_BG, outline=DARK_3, width=1, tags=T)
-        self.cam_img_item = c.create_image(334, 366, tags=T)
-        self.cam_status = self.text(44, 534, '3A 收敛中…', self.f_cjk(10), AMBER, tags=T)
-        self.text(628, 534, '左右滑动切换 · 上滑返回', self.f_cjk(10), MUTED, anchor='ne', tags=T)
+        # 取景框 584x328（16:9），画面等比铺满无留白
+        c.create_polygon(chamfer(44, 208, 628, 536, 14), fill=CAM_BG, outline=DARK_3, width=1, tags=T)
+        self.cam_img_item = c.create_image(336, 372, tags=T)
+        self.cam_status = self.text(44, 548, '3A 收敛中…', self.f_cjk(10), AMBER, tags=T)
+        self.text(628, 548, '左右滑动切换 · 上滑返回', self.f_cjk(10), MUTED, anchor='ne', tags=T)
         c.itemconfigure(T, state='hidden')
 
     def update_cam_frame(self):
