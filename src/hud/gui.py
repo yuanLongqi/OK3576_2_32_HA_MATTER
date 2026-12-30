@@ -675,9 +675,21 @@ class Dashboard:
         ui = 'Noto Sans' if 'Noto Sans' in fams else ('Liberation Sans' if 'Liberation Sans' in fams else 'DejaVu Sans')
         mono = 'DejaVu Sans Mono' if 'DejaVu Sans Mono' in fams else 'TkFixedFont'
         cjk = 'Noto Sans CJK SC' if 'Noto Sans CJK SC' in fams else ('WenQuanYi Micro Hei' if 'WenQuanYi Micro Hei' in fams else ui)
-        self.f_ui = lambda s, w='normal': tkfont.Font(family=ui, size=s, weight=w)
-        self.f_mono = lambda s, w='normal': tkfont.Font(family=mono, size=s, weight=w)
-        self.f_cjk = lambda s, w='normal': tkfont.Font(family=cjk, size=s, weight=w)
+        # 字体缓存：避免每次重绘都新建 Tk Font 对象造成主线程抖动
+        self._fonts = {}
+
+        def _mkf(fam):
+            def _f(size, weight='normal'):
+                key = (fam, size, weight)
+                f = self._fonts.get(key)
+                if f is None:
+                    f = tkfont.Font(family=fam, size=size, weight=weight)
+                    self._fonts[key] = f
+                return f
+            return _f
+        self.f_ui = _mkf(ui)
+        self.f_mono = _mkf(mono)
+        self.f_cjk = _mkf(cjk)
 
         self.busy = False
         self.busy_until = 0
@@ -1023,10 +1035,19 @@ class Dashboard:
             kcol, tcol, krim, trim = ST_ACT
         else:
             kcol, tcol, krim, trim = ST_OFF
-        key = (self.dev_idx, n, is_cam, cn, en, col, meta, rel, rel_col, kcol, tcol, mode)
+        # 相对时间单独更新，避免每秒整页重算导致滑动掉帧
+        key = (self.dev_idx, n, is_cam, cn, en, col, meta, rel_col, kcol, tcol, mode)
         if key == self.ov_key:
+            if rel != getattr(self, '_ov_rel_txt', None):
+                self._ov_rel_txt = rel
+                try:
+                    c0 = self.c
+                    c0.itemconfigure(self.ov_rel, text=rel)
+                except Exception:
+                    pass
             return
         self.ov_key = key
+        self._ov_rel_txt = rel
         c = self.c
         c.itemconfigure(self.ov_name, text=('CAMERA' if is_cam else ('DOOR LOCK' if d else 'NO DEVICE')))
         if is_cam:
@@ -1643,7 +1664,7 @@ class Dashboard:
                                   _ev[3] if len(_ev) > 3 else None)
         except Exception:
             pass
-        self.root.after(20, self.drain_touches)
+        self.root.after(10, self.drain_touches)
 
     def tick_ui(self):
         try:
@@ -1696,6 +1717,23 @@ def touch_reader_loop():
     raw_stream = os.environ.get('OK3576_TOUCH_STREAM') == '1'
     rate_n = 0
     rate_t = time.time()
+    stream_buf = []
+    stream_flush_t = time.time()
+
+    def flush_stream():
+        nonlocal stream_flush_t
+        if not stream_buf:
+            return
+        try:
+            with open('/tmp/gui_touch_stream.log', 'a') as f:
+                f.write(''.join(stream_buf))
+            stream_buf.clear()
+        except Exception:
+            pass
+        stream_flush_t = time.time()
+
+    def stream_log(line):
+        stream_buf.append(line)
 
     def finish(now):
         nonlocal active
@@ -1722,12 +1760,8 @@ def touch_reader_loop():
                 state['touches'].append(gesture)
             state['touch_stream'].append(('gesture', gesture, round(now, 3)))
             if raw_stream:
-                try:
-                    with open('/tmp/gui_touch_stream.log', 'a') as f:
-                        f.write('%s %s %s\n' % (time.strftime('%H:%M:%S'), gesture[0],
-                                                gesture[1] if len(gesture) > 1 else ''))
-                except Exception:
-                    pass
+                stream_log('%s %s %s\n' % (time.strftime('%H:%M:%S'), gesture[0],
+                                           gesture[1] if len(gesture) > 1 else ''))
         active = None
 
     while True:
@@ -1848,11 +1882,7 @@ def touch_reader_loop():
                         active = {'x0': gx, 'y0': gy, 'x': gx, 'y': gy, 't0': now, 'miss': 0}
                         state['touch_stream'].append(('point', gx, gy, round(now, 3)))
                         if raw_stream:
-                            try:
-                                with open('/tmp/gui_touch_stream.log', 'a') as f:
-                                    f.write('%s point %d,%d\n' % (time.strftime('%H:%M:%S'), gx, gy))
-                            except Exception:
-                                pass
+                            stream_log('%s point %d,%d\n' % (time.strftime('%H:%M:%S'), gx, gy))
                 elif real:
                     cands = clean or real
                     cands.sort(key=lambda p: (p[0] - active['x']) ** 2 + (p[1] - active['y']) ** 2)
@@ -1863,11 +1893,7 @@ def touch_reader_loop():
                         active['miss'] = 0
                         state['touch_stream'].append(('point', gx, gy, round(now, 3)))
                         if raw_stream:
-                            try:
-                                with open('/tmp/gui_touch_stream.log', 'a') as f:
-                                    f.write('%s point %d,%d\n' % (time.strftime('%H:%M:%S'), gx, gy))
-                            except Exception:
-                                pass
+                            stream_log('%s point %d,%d\n' % (time.strftime('%H:%M:%S'), gx, gy))
                     else:
                         ghost_pts.append((gx, gy, now))
                         active['miss'] = active.get('miss', 0) + 1
@@ -1876,7 +1902,8 @@ def touch_reader_loop():
                 else:
                     finish(now)
         buf = buf[n * 24:]
-
+        if stream_buf and (len(stream_buf) >= 40 or time.time() - stream_flush_t > 0.15):
+            flush_stream()
 
 
 def keep_awake_loop():
