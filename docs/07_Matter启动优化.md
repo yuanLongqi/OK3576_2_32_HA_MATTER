@@ -78,6 +78,12 @@ systemctl restart matter-server.service
 - **即时响应**：触摸按下即 ripple，手势队列 20ms 消费；
 - **回退**：`OK3576_HUD_THEME=dark` 可切回原深色霓虹主题，代码内色值全部语义化（`HEAD_LINE` / `DARK_1..6` / `TRACK_BG` / `KNOB` 等 57 处）。
 
+**苹果设计美感精修**（按 `apple-design` 八大原则）：
+- 卡片由切角改为连续曲率圆角（8 段圆弧近似 squircle，r=18），叠加柔和纸影 + 1px hairline，移除赛博角标；
+- 全局比例字体 `Noto Sans`（替代等宽 mono），时间用 48pt 轻字重、数值 11pt bold、标签 9pt，光学字号层级清晰；
+- 遥测进度条改为 5px 圆头细线（`capstyle=ROUND`），开关锁胶囊改低饱和墨绿 `#3d5c48`；
+- 触摸弹簧参数对齐 Apple 普通 UI：damping=1.0、response=0.3s（按下即 ripple，临界阻尼无弹跳）。
+
 ## 4. 回滚
 
 ```bash
