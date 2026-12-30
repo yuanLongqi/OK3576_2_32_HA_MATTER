@@ -12,6 +12,7 @@ import datetime
 import asyncio
 import math
 import base64
+import signal
 import subprocess
 from collections import deque
 
@@ -110,7 +111,7 @@ state = {
     'lock_raw': None, 'lock_raw_ts': 0.0,
     'touches': deque(),
     'touch_stream': deque(maxlen=200), 'touch_rate': 0,
-    'cam_ok': False, 'cam_frame': None, 'cam_frames': 0, 'cam_err': '',
+    'cam_ok': False, 'cam_live': False, 'cam_frame': None, 'cam_frames': 0, 'cam_err': '',
 }
 nodes = {}
 
@@ -309,6 +310,7 @@ PPM_FRAME = PPM_HDR_LEN + CAM_DW * CAM_DH * 3
 _cam_v4l2 = None
 _cam_ff = None
 _cam_lock = threading.Lock()
+_cam_gen = 0
 
 
 def cam_check_loop():
@@ -320,7 +322,18 @@ def cam_check_loop():
             state['cam_ok'] = bool(ok)
         except Exception:
             state['cam_ok'] = False
-        time.sleep(5)
+        try:
+            with _cam_lock:
+                live = (_cam_ff is not None and _cam_ff.poll() is None and
+                        _cam_v4l2 is not None and _cam_v4l2.poll() is None)
+            state['cam_live'] = bool(live)
+            # 在预览页但取流进程异常退出时自动重启，避免黑屏卡住
+            if (ok and state.get('page') == 'cam'
+                    and os.environ.get('OK3576_NO_CAM') != '1' and not live):
+                start_cam_preview()
+        except Exception:
+            pass
+        time.sleep(3)
 
 
 def all_devices():
@@ -335,13 +348,81 @@ def all_devices():
     return out
 
 
+def _reap_cam_procs():
+    """回收本进程启动的上一组预览子进程，避免 defunct 残留。"""
+    global _cam_v4l2, _cam_ff
+    for p in (_cam_ff, _cam_v4l2):
+        if p is None:
+            continue
+        if p.poll() is None:
+            try:
+                p.terminate()
+            except Exception:
+                pass
+            try:
+                p.wait(timeout=1.0)
+            except Exception:
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+        try:
+            p.wait(timeout=0.2)
+        except Exception:
+            pass
+    _cam_ff = None
+    _cam_v4l2 = None
+
+
+def _kill_stale_cam_procs():
+    """清理所有残留的 cam_display / 预览 v4l2-ctl（含脱离父进程的孤儿）。"""
+    me = os.getpid()
+    victims = []
+    for pdir in glob.glob('/proc/[0-9]*'):
+        try:
+            pid = int(os.path.basename(pdir))
+        except Exception:
+            continue
+        if pid == me:
+            continue
+        try:
+            with open(pdir + '/cmdline', 'rb') as f:
+                cmd = f.read().replace(b'\x00', b' ').decode('utf-8', 'ignore')
+        except Exception:
+            continue
+        if '/userdata/ha-gui/cam_display' in cmd or ('v4l2-ctl' in cmd and CAM_FIFO in cmd):
+            victims.append(pid)
+    for pid in victims:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except Exception:
+            pass
+    if victims:
+        deadline = time.time() + 1.5
+        while time.time() < deadline:
+            if not any(os.path.exists('/proc/%d' % pid) for pid in victims):
+                break
+            time.sleep(0.05)
+        for pid in victims:
+            if os.path.exists('/proc/%d' % pid):
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except Exception:
+                    pass
+
+
 def start_cam_preview():
     """Start 3A + native C X11 MIT-SHM preview (496x278 NV12@30, display only)."""
     if os.environ.get('OK3576_NO_CAM') == '1':
         return
-    global _cam_v4l2, _cam_ff
+    global _cam_v4l2, _cam_ff, _cam_gen
     with _cam_lock:
-        if _cam_ff is not None and _cam_ff.poll() is None:
+        _cam_gen += 1
+        gen = _cam_gen
+        # 每次进入预览先彻底清理本组与历史孤儿，避免设备被占导致 v4l2-ctl 立刻退出
+        _reap_cam_procs()
+        _kill_stale_cam_procs()
+        if state.get('page') != 'cam' or gen != _cam_gen:
             return
         try:
             subprocess.run(['systemctl', 'start', 'rkaiq_3A'], timeout=5,
@@ -361,43 +442,35 @@ def start_cam_preview():
             _cam_ff = subprocess.Popen(
                 ['/userdata/ha-gui/cam_display', '44', '208', '584', '328', CAM_FIFO,
                  str(CAM_SRC_W), str(CAM_SRC_H)],
-                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True)
             time.sleep(0.15)
             _cam_v4l2 = subprocess.Popen(
                 ['v4l2-ctl', '-d', '/dev/video-camera0',
                  '--set-fmt-video=width=%d,height=%d,pixelformat=NV12' % (CAM_SRC_W, CAM_SRC_H),
                  '--stream-mmap', '--stream-count=100000', '--stream-to=' + CAM_FIFO],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True)
         except Exception as e:
             state['cam_err'] = str(e)
             return
         state['cam_err'] = ''
 
 def stop_cam_preview():
-    global _cam_v4l2, _cam_ff
+    global _cam_v4l2, _cam_ff, _cam_gen
     with _cam_lock:
-        for p in (_cam_ff, _cam_v4l2):
-            if p is None:
-                continue
-            try:
-                p.terminate()
-            except Exception:
-                pass
-            try:
-                p.wait(timeout=2)
-            except Exception:
-                try:
-                    p.kill()
-                except Exception:
-                    pass
-        _cam_v4l2 = None
-        _cam_ff = None
+        _cam_gen += 1
+        if state.get('page') == 'cam':
+            return  # 已快速滑回预览页，取消这次迟到的停止
+        _reap_cam_procs()
+        _kill_stale_cam_procs()
         try:
             if os.path.exists(CAM_FIFO):
                 os.unlink(CAM_FIFO)
         except Exception:
             pass
         state['cam_frame'] = None
+        state['cam_live'] = False
 
 def ws_thread():
     if websockets is None:
@@ -961,8 +1034,9 @@ class Dashboard:
     def update_cam_frame(self):
         if not self.cam_status:
             return
-        txt = '实时预览' if (self._cam_active and not state.get('cam_err')) else ('预览异常' if state.get('cam_err') else '3A 收敛中…')
-        col = GREEN if (self._cam_active and not state.get('cam_err')) else AMBER
+        live = self._cam_active and not state.get('cam_err') and bool(state.get('cam_live'))
+        txt = '实时预览' if live else ('预览异常' if state.get('cam_err') else '3A 收敛中…')
+        col = GREEN if live else AMBER
         try:
             self.c.itemconfigure(self.cam_status, text=txt, fill=col)
         except Exception:

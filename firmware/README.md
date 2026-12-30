@@ -4,10 +4,10 @@
 
 | 文件 | 大小 | 说明 |
 |---|---|---|
-| `ok3576_boot_p3_i77_test.img` | 64 MiB | **测试镜像（推荐）**：出厂 boot 分区 + I77 开机 Logo，实机验证启动正常（sha256 `0a77ce96...`） |
-| `ok3576_hud_i77_v1.2.0.tar.gz` | 33 KiB | **HUD v1.2.0 固件包**：亮白 Apple 风格 8pt 网格 + `Author: I77` + CPU/GPU 负载 + CAM1 圆角铺满/暗部抬升 + 列表滚动 + 触摸鬼触修复；含板端已编译的 ARM64 `cam_display` 二进制与 `gui.py`（sha256 `0a77ce96...`） |
+| `ok3576_boot_p3_i77_test.img` | 64 MiB | **测试镜像（推荐）**：出厂 boot 分区 + I77 开机 Logo，实机验证启动正常（sha256 `7327cfcb...`） |
+| `ok3576_hud_i77_v1.2.0.tar.gz` | 33 KiB | **HUD v1.2.0 固件包**：亮白 Apple 风格 8pt 网格 + `Author: I77` + CPU/GPU 负载 + CAM1 圆角铺满/暗部抬升 + 列表滚动 + 触摸鬼触修复；含板端已编译的 ARM64 `cam_display` 二进制与 `gui.py`（sha256 `7327cfcb...`） |
 | `ok3576_boot_p3_factory.img` | 64 MiB | **出厂原版备份**：用于回滚 / 生成自定义 Logo 镜像 |
-| `door_lock_esp32s3.bin` | 1.6 MiB (1,646,464 B) | **ESP32-S3 Matter 门锁固件**：esp-matter `door_lock` 示例编译产物（TEST_PRODUCT，Wi-Fi + DoorLock cluster 257，开锁后约 5 秒自动落锁，sha256 `0a77ce96...`） |
+| `door_lock_esp32s3.bin` | 1.6 MiB (1,646,464 B) | **ESP32-S3 Matter 门锁固件**：esp-matter `door_lock` 示例编译产物（TEST_PRODUCT，Wi-Fi + DoorLock cluster 257，开锁后约 5 秒自动落锁，sha256 `7327cfcb...`） |
 | `i77_logo.bmp` | 360054 B | 400×300 24bpp 开机 Logo（同时用于 U-Boot 与内核阶段） |
 | `sha256sums.txt` | - | 校验清单 |
 
