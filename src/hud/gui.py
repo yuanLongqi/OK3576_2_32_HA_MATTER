@@ -740,19 +740,19 @@ class Dashboard:
         # header
         c.create_rectangle(0, 0, self.W, 52, fill=HEAD_BG, outline='', tags=('head',))
         c.create_line(0, 52, self.W, 52, fill=HEAD_LINE, width=1, tags=('head',))
-        self.text(24, 11, 'OK3576-C', self.f_ui(16, 'bold'), CYAN)
-        # header status (updated later)
-        self.h_ha = self.text(1012, 14, '● HA', self.f_ui(11), SLATE, anchor='e')
-        self.h_matter = self.text(910, 14, '● MATTER', self.f_ui(11), SLATE, anchor='e')
-        self.h_wifi = self.text(1012, 36, 'WLAN --', self.f_ui(10), MUTED, anchor='e')
-        self.h_res = self.text(844, 36, 'LOAD --  ·  CPU --%', self.f_ui(10), MUTED, anchor='e')
+        self.text(24, 15, 'OK3576-C', self.f_ui(16, 'bold'), CYAN)
+        # 单行状态栏：品牌与状态、负载、网络同一光学基线，留白优先
+        self.h_ha = self.text(552, 17, '● HA', self.f_ui(11), SLATE, anchor='e')
+        self.h_matter = self.text(654, 17, '● MATTER', self.f_ui(11), SLATE, anchor='e')
+        self.h_res = self.text(836, 17, 'LOAD --  ·  CPU --%', self.f_ui(11), MUTED, anchor='e')
+        self.h_wifi = self.text(1012, 17, 'WLAN --', self.f_ui(11), MUTED, anchor='e')
 
-        # time panel
+        # time panel：42:13 主次光学比例，日期与天气共基线
         self.card(self.TIME_BOX)
-        self.t_clock = self.text(36, 54, '--:--:--', self.f_ui(48, 'normal'), WHITE)
-        self.t_date = self.text(38, 122, '', self.f_cjk(11), MUTED)
-        self.t_loc = self.text(636, 72, '', self.f_cjk(12), MUTED, anchor='ne')
-        self.t_wea = self.text(636, 92, '--°C', self.f_cjk(21, 'bold'), FG, anchor='ne')
+        self.t_clock = self.text(36, 58, '--:--:--', self.f_ui(42, 'normal'), WHITE)
+        self.t_date = self.text(38, 118, '', self.f_cjk(13), MUTED)
+        self.t_loc = self.text(636, 72, '', self.f_cjk(13), MUTED, anchor='ne')
+        self.t_wea = self.text(636, 98, '--°C', self.f_cjk(23, 'bold'), FG, anchor='ne')
 
         # lock hero card
         self.card(self.LOCK_BOX, 'DOOR LOCK  //  MATTER', tag='lock_card')
@@ -874,12 +874,13 @@ class Dashboard:
         c.create_line(kcx + 10, kcy - 14, kcx + 10, kcy - 4, fill=ICON_W, width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_closed'))
         c.create_arc(kcx - 2, kcy - 26, kcx + 18, kcy - 6, start=0, extent=180, style='arc', outline=ICON_W, width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_open'))
         c.create_line(kcx - 2, kcy - 16, kcx - 2, kcy - 4, fill=ICON_W, width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_open'))
-        # page arrows (shown only when >1 device)
-        self.ov_prev = self.text(62, CY, '\u2039', self.f_mono(20, 'bold'), CYAN, anchor='center', tags=T)
-        self.ov_next = self.text(632, CY, '\u203a', self.f_mono(20, 'bold'), CYAN, anchor='center', tags=T)
+        # 分页指示统一收到底部圆点行，不侵入状态文字或卡片边缘
+        mid = (x0 + x1) // 2
+        self.ov_prev = self.text(mid - 48, 486, '\u2039', self.f_ui(17), MUTED, anchor='center', tags=T)
+        self.ov_next = self.text(mid + 48, 486, '\u203a', self.f_ui(17), MUTED, anchor='center', tags=T)
         self.ov_dots = []
         for i in range(6):
-            dx = (x0 + x1) // 2 - 40 + i * 16
+            dx = mid + (i - 2.5) * 16
             self.ov_dots.append(c.create_oval(dx - 4, 482, dx + 4, 490, fill=DARK_3, outline=DARK_3, tags=T))
         c.itemconfigure('ov', state='hidden')
 
@@ -1042,8 +1043,12 @@ class Dashboard:
                 c.itemconfigure('ovshack_open', state=opened)
             except Exception:
                 pass
+        n_vis = min(n, len(self.ov_dots))
+        mid = (self.LOCK_BOX[0] + self.LOCK_BOX[2]) // 2
         for i, dot in enumerate(self.ov_dots):
-            if i < n:
+            if i < n_vis:
+                dx = mid + (i - (n_vis - 1) / 2.0) * 16
+                c.coords(dot, dx - 4, 482, dx + 4, 490)
                 c.itemconfigure(dot, state='normal', fill=(CYAN if i == self.dev_idx else DARK_3),
                                 outline=(CYAN if i == self.dev_idx else DARK_3))
             else:
@@ -1415,8 +1420,8 @@ class Dashboard:
             self.c.itemconfigure(self.h_res, text=res_txt, fill=(RED if hot else MUTED))
         except Exception:
             pass
-        c.itemconfigure(self.h_ha, text='● HA ' + ('ONLINE' if ha else 'OFFLINE'), fill=GREEN if ha else RED)
-        c.itemconfigure(self.h_matter, text='● MATTER ' + ('ONLINE' if mat else 'OFFLINE'), fill=GREEN if mat else RED)
+        c.itemconfigure(self.h_ha, text='● HA' if ha else '● HA 离线', fill=GREEN if ha else RED)
+        c.itemconfigure(self.h_matter, text='● MATTER' if mat else '● MATTER 离线', fill=GREEN if mat else RED)
         c.itemconfigure(self.h_wifi, text='WLAN ' + (ip if ip else 'LINK'), fill=(MUTED if ip else SLATE))
 
     def state_style(self):
