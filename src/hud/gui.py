@@ -1176,13 +1176,14 @@ class Dashboard:
             self.c.itemconfigure(self.t_touch, text='TOUCH %d,%d → %s' % (ev.x, ev.y, kind), fill=CYAN)
         except Exception:
             pass
+        if not hit:
+            return
+        # 仅命中热区才写日志，避免鬼触 NONE 高频 open/write 阻塞主线程
         try:
             with open('/tmp/gui_touch.log', 'a') as f:
                 f.write('%s press %d,%d %s\n' % (time.strftime('%H:%M:%S'), ev.x, ev.y, kind))
         except Exception:
             pass
-        if not hit:
-            return
         kind = hit[4]
         if kind not in ('device', 'back', 'prev', 'next', 'toplist'):
             self.ripple(ev.x, ev.y)
@@ -1538,7 +1539,7 @@ class Dashboard:
                     self.on_swipe(_ev[1])
         except Exception:
             pass
-        self.root.after(60, self.drain_touches)
+        self.root.after(20, self.drain_touches)
 
     def tick_ui(self):
         try:
@@ -1621,27 +1622,34 @@ def touch_reader_loop():
                 for s in slots.values():
                     if s.get('id', -1) >= 0 and 'x' in s and 'y' in s and s['y'] >= GHOST_Y:
                         real.append((s['x'], s['y']))
+                now = time.time()
+                # 持续按下/鬼触卡住时强制超时释放，避免后续真触点被并入同一手势
+                if active is not None and now - active['t0'] > 2.5:
+                    active = None
                 if real:
                     real.sort(key=lambda p: -p[1])
                     gx, gy = real[0]
                     if active is None:
-                        active = {'x0': gx, 'y0': gy, 'x': gx, 'y': gy, 't0': time.time()}
+                        active = {'x0': gx, 'y0': gy, 'x': gx, 'y': gy, 't0': now}
                     else:
                         active['x'] = gx
                         active['y'] = gy
                 elif active is not None:
                     dx = active['x'] - active['x0']
                     dy = active['y'] - active['y0']
-                    dt = time.time() - active['t0']
+                    dt = now - active['t0']
                     pg = state.get('page')
+                    gesture = None
                     if dy <= -40 and (pg == 'lock' or abs(dy) > abs(dx) * 0.9):
-                        state['touches'].append(('swipe', 'up'))
+                        gesture = ('swipe', 'up')
                     elif dy >= 40 and abs(dy) > abs(dx) * 1.2:
-                        state['touches'].append(('swipe', 'down'))
+                        gesture = ('swipe', 'down')
                     elif abs(dx) >= 70 and abs(dx) > abs(dy) * 1.6:
-                        state['touches'].append(('swipe', 'next' if dx < 0 else 'prev'))
+                        gesture = ('swipe', 'next' if dx < 0 else 'prev')
                     elif abs(dx) < 45 and abs(dy) < 45 and dt < 2.5:
-                        state['touches'].append(('tap', int(active['x0']), int(active['y0'])))
+                        gesture = ('tap', int(active['x0']), int(active['y0']))
+                    if gesture is not None:
+                        state['touches'].append(gesture)
                     active = None
         buf = buf[n * 24:]
 
