@@ -751,7 +751,7 @@ class Dashboard:
         c.create_rectangle(0, 0, self.W, 48, fill=HEAD_BG, outline='', tags=('head',))
         c.create_line(0, 48, self.W, 48, fill=HEAD_LINE, width=1, tags=('head',))
         self.text(20, 14, 'OK3576-C', self.f_ui(16, 'bold'), CYAN)
-        self.text(136, 14, '作者(英文)：I77', self.f_cjk(16, 'bold'), MUTED)
+        self.text(136, 14, 'Author: I77', self.f_ui(16, 'bold'), MUTED)
         self.h_ha = self.text(490, 17, '● HA', self.f_ui(11), SLATE, anchor='e')
         self.h_matter = self.text(590, 17, '● MATTER', self.f_ui(11), SLATE, anchor='e')
         self.h_res = self.text(836, 17, 'LOAD --  ·  CPU --%  ·  GPU --%', self.f_ui(11), MUTED, anchor='e')
