@@ -58,18 +58,25 @@ SLATE = '#64748b'
 THEME = os.environ.get('OK3576_HUD_THEME', 'eink')
 EINK = THEME == 'eink'
 if EINK:
+    # 亮白纸底 + 深墨字，Apple 式低饱和语义色与细 hairline
     BG, GRID, CARD, CARD_EDGE, CARD_EDGE_DIM, HEAD_BG = (
-        '#f2efe8', '#f2efe8', '#fbf9f4', '#2b2a26', '#c9c4b8', '#e8e4da')
+        '#ffffff', '#ffffff', '#ffffff', '#c9c7c1', '#dedcd6', '#fafaf8')
     CYAN, BLUE, DIM, MUTED, FG, WHITE = (
-        '#1c1b18', '#3d4a52', '#8a877d', '#54524b', '#1c1b18', '#141310')
-    GREEN, RED, AMBER, SLATE = '#2f4f3a', '#7a3535', '#6b5a1f', '#9a968b'
+        '#1c1b18', '#3d4a52', '#96948e', '#6a6862', '#111110', '#111110')
+    GREEN, RED, AMBER, SLATE = '#2f4f3a', '#8a3b3b', '#7a6320', '#96948e'
     HEAD_LINE, DARK_1, DARK_2, DARK_3, DARK_4 = (
-        '#c9c4b8', '#e8e4da', '#9a968b', '#b8b3a8', '#dcd7cc')
+        '#e6e4de', '#f6f5f2', '#e3e1db', '#d2d0c9', '#ffffff')
     DARK_5, DARK_6, TRACK_BG, TRACK_IN, KNOB = (
-        '#ebe7de', '#e4dfd5', '#c9c4b8', '#b8b3a8', '#2b2a26')
-    ICON_W, ICON_D, BTN_BG, BTN_BUSY = '#fbf9f4', '#fbf9f4', '#e4dfd5', '#d8d1c2'
-    CAM_BG, DEVROW_BG = '#ebe7de', '#f5f2ea'
-    SHADOW, TRACK_BG, TRACK_IN, KNOB = '#e5e0d5', '#d6d1c5', '#c6c0b2', '#3d5c48'
+        '#f4f3ef', '#efeee9', '#e9e7e1', '#dcdad3', '#2b2a26')
+    ICON_W, ICON_D, BTN_BG, BTN_BUSY = '#ffffff', '#1c1b18', '#f6f5f2', '#eceae4'
+    CAM_BG, DEVROW_BG = '#f2f1ed', '#fafaf8'
+    SHADOW = '#eceae5'
+    ICON_LW, BODY_LW = 3, 2
+    # 亮白主题下的开关/状态配色（避免沿用暗色主题的深底亮字）
+    ST_OPEN = (RED, '#f6eaea', '#a06a6a', '#e2d0d0')
+    ST_ACT = (AMBER, '#f6f2e6', '#9a824c', '#e3dac4')
+    ST_OFF = ('#6a6862', '#f0efeb', '#b0aea8', '#dedcd6')
+    SW_ON_BG, SW_OFF_BG, SW_ON_FG = '#3d5c48', '#e9e7e1', '#ffffff'
 else:
     HEAD_LINE, DARK_1, DARK_2, DARK_3, DARK_4 = (
         '#0e2a3a', '#050c15', '#0f2c3f', '#123247', '#08131f')
@@ -78,6 +85,13 @@ else:
     ICON_W, ICON_D, BTN_BG, BTN_BUSY = '#ffffff', '#0b1622', '#0b2230', '#241d08'
     CAM_BG, DEVROW_BG = '#05080d', '#0a1626'
     SHADOW = '#02050a'
+    ICON_LW, BODY_LW = 7, 3
+    ST_OPEN = (RED, '#3a1a1e', '#e0555f', '#5c2a31')
+    ST_ACT = (AMBER, '#3a3117', '#e0a030', '#5c4a24')
+    ST_OFF = ('#5b6c7d', '#1b2733', '#3d4d5e', '#263444')
+    SW_ON_BG, SW_OFF_BG, SW_ON_FG = '#0d3b33', '#1a2330', '#34d399'
+
+CARD_R = 18
 
 WMO = {0: '晴', 1: '晴间多云', 2: '多云', 3: '阴', 45: '雾', 48: '雾', 51: '毛毛雨', 53: '毛毛雨', 55: '毛毛雨',
        56: '冻雨', 57: '冻雨', 61: '小雨', 63: '中雨', 65: '大雨', 66: '冻雨', 67: '冻雨', 71: '小雪', 73: '中雪',
@@ -322,6 +336,8 @@ def all_devices():
 
 def start_cam_preview():
     """Start 3A + native C X11 MIT-SHM preview (496x278 NV12@30, display only)."""
+    if os.environ.get('OK3576_NO_CAM') == '1':
+        return
     global _cam_v4l2, _cam_ff
     with _cam_lock:
         if _cam_ff is not None and _cam_ff.poll() is None:
@@ -686,7 +702,8 @@ class Dashboard:
         self.draw_static()
         self.draw_overview()
         self.draw_cam_detail()
-        self.set_page('overview')
+        _init_page = os.environ.get('OK3576_PREVIEW_PAGE', '')
+        self.set_page(_init_page if _init_page in ('overview', 'lock', 'cam') else 'overview')
         # 清掉初始化期间可能排队的触摸事件，确保开机停在设备卡片页
         state['touches'].clear()
         # touch now handled by touch_reader_loop (tap + swipe); X pointer bindings disabled
@@ -704,12 +721,12 @@ class Dashboard:
         x0, y0, x1, y1 = box
         poly_tags = ('card',) + ((tag,) if tag else ())
         # Apple 层级：柔和纸影 + 1px hairline，无赛博角标
-        self.c.create_polygon(chamfer(x0 + 1, y0 + 2, x1 + 1, y1 + 2, 18),
+        self.c.create_polygon(chamfer(x0, y0 + 2, x1, y1 + 2, CARD_R),
                               fill=SHADOW, outline='', tags=('card',))
-        self.c.create_polygon(chamfer(x0, y0, x1, y1, 18),
+        self.c.create_polygon(chamfer(x0, y0, x1, y1, CARD_R),
                               fill=CARD, outline=edge, width=1, tags=poly_tags)
         if title:
-            self.text(x0 + 20, y0 + 14, title, self.f_ui(9, 'bold'), MUTED, tags=('static',))
+            self.text(x0 + 20, y0 + 13, title, self.f_ui(10, 'bold'), MUTED, tags=('static',))
         return poly_tags
 
     # ---------- static drawing ----------
@@ -723,22 +740,19 @@ class Dashboard:
         # header
         c.create_rectangle(0, 0, self.W, 52, fill=HEAD_BG, outline='', tags=('head',))
         c.create_line(0, 52, self.W, 52, fill=HEAD_LINE, width=1, tags=('head',))
-        self.text(24, 11, 'OK3576-C', self.f_ui(15, 'bold'), CYAN)
-        self.text(132, 15, 'Home Matrix', self.f_ui(11), DIM)
+        self.text(24, 11, 'OK3576-C', self.f_ui(16, 'bold'), CYAN)
         # header status (updated later)
-        self.h_ha = self.text(1012, 15, '● HA', self.f_ui(10), SLATE, anchor='e')
-        self.h_matter = self.text(900, 15, '● MATTER', self.f_ui(10), SLATE, anchor='e')
-        self.h_wifi = self.text(1012, 37, 'WLAN --', self.f_ui(10), MUTED, anchor='e')
-        self.h_res = self.text(838, 37, 'LOAD --  ·  CPU --%', self.f_ui(10), MUTED, anchor='e')
-        self.h_temp = self.text(592, 37, 'CPU --°C', self.f_ui(10), MUTED, anchor='e')
+        self.h_ha = self.text(1012, 14, '● HA', self.f_ui(11), SLATE, anchor='e')
+        self.h_matter = self.text(910, 14, '● MATTER', self.f_ui(11), SLATE, anchor='e')
+        self.h_wifi = self.text(1012, 36, 'WLAN --', self.f_ui(10), MUTED, anchor='e')
+        self.h_res = self.text(844, 36, 'LOAD --  ·  CPU --%', self.f_ui(10), MUTED, anchor='e')
 
         # time panel
         self.card(self.TIME_BOX)
-        self.t_clock = self.text(36, 56, '--:--:--', self.f_ui(48, 'normal'), WHITE)
-        self.t_date = self.text(36, 122, '', self.f_cjk(10), MUTED)
-        self.t_loc = self.text(636, 74, '', self.f_cjk(12), MUTED, anchor='ne')
+        self.t_clock = self.text(36, 54, '--:--:--', self.f_ui(48, 'normal'), WHITE)
+        self.t_date = self.text(38, 122, '', self.f_cjk(11), MUTED)
+        self.t_loc = self.text(636, 72, '', self.f_cjk(12), MUTED, anchor='ne')
         self.t_wea = self.text(636, 92, '--°C', self.f_cjk(21, 'bold'), FG, anchor='ne')
-        self.t_hum = self.text(636, 126, '', self.f_ui(8), DIM, anchor='ne')
 
         # lock hero card
         self.card(self.LOCK_BOX, 'DOOR LOCK  //  MATTER', tag='lock_card')
@@ -759,61 +773,58 @@ class Dashboard:
             self.tick_ids.append(c.create_line(cx + r1 * math.cos(ang), cy + r1 * math.sin(ang),
                                                cx + r2 * math.cos(ang), cy + r2 * math.sin(ang),
                                                fill=DARK_3, width=2 if i % 5 == 0 else 1))
-        # lock icon
-        self.icon_body = c.create_rectangle(cx - 32, cy + 2, cx + 32, cy + 40, fill=DARK_4, outline=CYAN, width=3)
+        # lock icon（亮白主题用细线描边，避免粗黑块）
+        self.icon_body = c.create_rectangle(cx - 32, cy + 2, cx + 32, cy + 40, fill=ICON_W, outline=CYAN, width=BODY_LW)
         self.icon_key1 = c.create_oval(cx - 6, cy + 12, cx + 6, cy + 24, fill=CYAN, outline='')
-        self.icon_key2 = c.create_line(cx, cy + 22, cx, cy + 33, fill=CYAN, width=4)
+        self.icon_key2 = c.create_line(cx, cy + 22, cx, cy + 33, fill=CYAN, width=3)
         self.shack_locked = [
-            c.create_arc(cx - 22, cy - 32, cx + 22, cy + 10, start=0, extent=180, style='arc', outline=CYAN, width=7),
-            c.create_line(cx - 22, cy - 11, cx - 22, cy + 2, fill=CYAN, width=7),
-            c.create_line(cx + 22, cy - 11, cx + 22, cy + 2, fill=CYAN, width=7),
+            c.create_arc(cx - 22, cy - 32, cx + 22, cy + 10, start=0, extent=180, style='arc', outline=CYAN, width=ICON_LW),
+            c.create_line(cx - 22, cy - 11, cx - 22, cy + 2, fill=CYAN, width=ICON_LW),
+            c.create_line(cx + 22, cy - 11, cx + 22, cy + 2, fill=CYAN, width=ICON_LW),
         ]
         self.shack_open = [
-            c.create_arc(cx - 38, cy - 46, cx + 6, cy - 4, start=0, extent=180, style='arc', outline=CYAN, width=7),
-            c.create_line(cx - 38, cy - 25, cx - 38, cy - 8, fill=CYAN, width=7),
-            c.create_line(cx + 6, cy - 25, cx + 6, cy - 2, fill=CYAN, width=7),
+            c.create_arc(cx - 38, cy - 46, cx + 6, cy - 4, start=0, extent=180, style='arc', outline=CYAN, width=ICON_LW),
+            c.create_line(cx - 38, cy - 25, cx - 38, cy - 8, fill=CYAN, width=ICON_LW),
+            c.create_line(cx + 6, cy - 25, cx + 6, cy - 2, fill=CYAN, width=ICON_LW),
         ]
         # lock right side texts
         rx = 318
         self.l_state_cn = self.text(rx, 210, '--', self.f_cjk(42, 'bold'), FG)
         self.l_state_en = self.text(rx + 2, 280, '', self.f_mono(15, 'bold'), FG)
         self.c.create_line(rx, 306, 628, 306, fill=DARK_3, width=1)
-        self.l_row1 = self.text(rx, 316, '', self.f_mono(9), DIM)
-        self.l_row2 = self.text(rx, 336, '', self.f_mono(9), DIM)
-        self.l_row3 = self.text(rx, 356, '', self.f_mono(9), DIM)
+        self.l_row2 = self.text(rx, 320, '', self.f_cjk(10), MUTED)
         # button
         self.btn_bg = c.create_polygon(chamfer(rx, 452, 616, 502, 10), fill=DARK_6, outline=CYAN, width=2, tags=('btn',))
         self.btn_txt = self.text((rx + 616) // 2, 477, '', self.f_cjk(15, 'bold'), CYAN, anchor='center')
-        self.l_hint = self.text((rx + 616) // 2, 520, 'TOUCH CARD TO TOGGLE', self.f_ui(8), DIM, anchor='center')
+        self.l_hint = self.text((rx + 616) // 2, 520, '', self.f_cjk(10), MUTED, anchor='center')
         self.l_err = self.text(rx, 396, '', self.f_cjk(10), RED)
-        self.t_touch = self.text(36, 506, 'TOUCH ft5x06  //  WAITING FOR INPUT', self.f_ui(8), DIM)
         # scan line inside lock card
         self.scan = c.create_line(x0 + 4, y0 + 6, x1 - 4, y0 + 6, fill=DARK_3, width=1)
 
         # telemetry card
         self.card(self.TELEM_BOX, 'SYSTEM TELEMETRY')
         self.te_rows = []
-        rows = [('CPU TEMP', '°C', 0), ('MEMORY', '%', 1), ('DISK /userdata', '%', 2)]
-        y = 110
+        rows = [('CPU TEMP', '°C', 0), ('MEMORY', '%', 1), ('DISK', '%', 2)]
+        y = 108
         for label, unit, idx in rows:
-            self.text(684, y, label, self.f_ui(9), MUTED)
-            v = self.text(988, y, '--', self.f_ui(11, 'bold'), FG, anchor='ne')
-            c.create_line(684, y + 18, 988, y + 18, fill=TRACK_BG, width=5, capstyle=tk.ROUND)
-            fill = c.create_line(684, y + 18, 684, y + 18, fill=CYAN, width=5, capstyle=tk.ROUND)
+            self.text(684, y, label, self.f_ui(10), MUTED)
+            v = self.text(988, y - 1, '--', self.f_ui(12, 'bold'), FG, anchor='ne')
+            c.create_line(684, y + 20, 988, y + 20, fill=TRACK_BG, width=5, capstyle=tk.ROUND)
+            fill = c.create_line(684, y + 20, 684, y + 20, fill=CYAN, width=5, capstyle=tk.ROUND)
             self.te_rows.append({'value': v, 'fill': fill, 'label': label})
-            y += 38
-        self.text(684, 224, 'UPTIME', self.f_ui(9), MUTED)
-        self.te_uptime = self.text(988, 224, '--', self.f_ui(11, 'bold'), FG, anchor='ne')
+            y += 40
+        self.text(684, 228, 'UPTIME', self.f_ui(10), MUTED)
+        self.te_uptime = self.text(988, 227, '--', self.f_ui(12, 'bold'), FG, anchor='ne')
 
         # devices card
         self.card(self.DEV_BOX, 'MATTER DEVICES')
-        self.dev_note = self.text(684, 428, '', self.f_ui(8), DIM)
+        self.dev_empty = self.text(836, 380, '配对 Matter 灯/开关后自动出现', self.f_cjk(10), MUTED, anchor='center')
 
         # log card
         self.card(self.LOG_BOX, 'EVENT LOG')
         self.log_lines = []
         for i in range(4):
-            self.log_lines.append(self.text(684, 498 + i * 19, '', self.f_mono(8), MUTED))
+            self.log_lines.append(self.text(684, 496 + i * 20, '', self.f_cjk(10), MUTED))
 
     # ---------- device overview layer (L0) ----------
     def draw_overview(self):
@@ -821,27 +832,23 @@ class Dashboard:
         T = ('ov',)
         # '设备' back chip removed from UI; invisible back hotzone + swipe still active
         x0, y0, x1, y1 = self.LOCK_BOX
-        c.create_polygon(chamfer(x0, y0, x1, y1, 12), fill=CARD, outline=CARD_EDGE, width=1, tags=T)
-        c.create_line(x0 + 12, y0, x0 + 40, y0, fill=CYAN, width=2, tags=T)
-        c.create_line(x1 - 40, y1, x1 - 12, y1, fill=CYAN, width=2, tags=T)
-        self.text(x0 + 16, y0 + 12, 'DEVICES  //  MATTER', self.f_ui(10, 'bold'), MUTED, tags=T)
+        c.create_polygon(chamfer(x0, y0, x1, y1, CARD_R), fill=CARD, outline=CARD_EDGE, width=1, tags=T)
+        self.text(x0 + 20, y0 + 13, 'DEVICES  //  MATTER', self.f_ui(10, 'bold'), MUTED, tags=T)
         # compact inner card (250 high, shifted up to hug content)
         ix0, iy0, ix1, iy1 = 44, 210, 628, 460
-        c.create_polygon(chamfer(ix0, iy0, ix1, iy1, 14), fill=CARD, outline=DARK_3, width=2, tags=T)
+        c.create_polygon(chamfer(ix0, iy0, ix1, iy1, 16), fill=CARD, outline=DARK_3, width=1, tags=T)
         # vertical separator: left text column | right switch column
-        c.create_line(366, 228, 366, 444, fill=DARK_3, width=1, tags=T + ('ovsep',))
+        c.create_line(366, 228, 366, 442, fill=DARK_3, width=1, tags=T + ('ovsep',))
         # ---------- left column: text & hints ----------
-        self.ov_name = self.text(76, 230, 'DOOR LOCK', self.f_mono(14, 'bold'), WHITE, tags=T)
-        self.ov_meta = self.text(76, 256, '', self.f_ui(8), DIM, tags=T)
+        self.ov_name = self.text(76, 230, 'DOOR LOCK', self.f_ui(15, 'bold'), WHITE, tags=T)
+        self.ov_meta = self.text(76, 256, '', self.f_cjk(10), MUTED, tags=T)
         CY = 332  # shared horizontal axis for state text and switch
         self.ov_state_cn = self.text(76, CY, '--', self.f_cjk(42, 'bold'), FG, anchor='w', tags=T)
-        self.ov_state_en = self.text(276, CY - 14, '', self.f_mono(12, 'bold'), FG, anchor='w', tags=T)
-        self.ov_rel = self.text(276, CY + 14, '', self.f_cjk(10), MUTED, anchor='w', tags=T)
-        self.ov_hint = self.text(76, 392, '轻点开关开/关锁  ·  点卡片看详情', self.f_cjk(9), MUTED, tags=T)
-        self.ov_swipe_hint = self.text(76, 414, '左右滑动切换设备', self.f_cjk(8), DIM, tags=T)
+        self.ov_state_en = self.text(276, CY - 14, '', self.f_mono(13, 'bold'), FG, anchor='w', tags=T)
+        self.ov_rel = self.text(276, CY + 14, '', self.f_cjk(11), MUTED, anchor='w', tags=T)
+        self.ov_hint = self.text(76, 402, '轻点开关开/关锁  ·  点卡片看详情', self.f_cjk(10), MUTED, tags=T)
         # ---------- right column: horizontal pill switch ----------
-        self.ov_idx = self.text(600, 216, '1 / 1', self.f_mono(10, 'bold'), MUTED, anchor='ne', tags=T)
-        c.create_text(496, CY - 70, text='LOCK SWITCH  //  TAP', font=self.f_mono(8), fill=DIM, anchor='n', tags=T + ('ovlockui',))
+        self.ov_idx = self.text(600, 226, '1 / 1', self.f_mono(11, 'bold'), MUTED, anchor='ne', tags=T)
 
         def rr(x0k, y0k, x1k, y1k, rad, n=5):
             pts = []
@@ -867,9 +874,6 @@ class Dashboard:
         c.create_line(kcx + 10, kcy - 14, kcx + 10, kcy - 4, fill=ICON_W, width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_closed'))
         c.create_arc(kcx - 2, kcy - 26, kcx + 18, kcy - 6, start=0, extent=180, style='arc', outline=ICON_W, width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_open'))
         c.create_line(kcx - 2, kcy - 16, kcx - 2, kcy - 4, fill=ICON_W, width=4, tags=T + ('ovlockui', 'ovknob', 'ovkicon', 'ovshack_open'))
-        # small end captions
-        c.create_text(384, CY + 50, text='LOCK', font=self.f_mono(7), fill=DIM, anchor='nw', tags=T + ('ovlockui',))
-        c.create_text(608, CY + 50, text='OPEN', font=self.f_mono(7), fill=DIM, anchor='ne', tags=T + ('ovlockui',))
         # page arrows (shown only when >1 device)
         self.ov_prev = self.text(62, CY, '\u2039', self.f_mono(20, 'bold'), CYAN, anchor='center', tags=T)
         self.ov_next = self.text(632, CY, '\u203a', self.f_mono(20, 'bold'), CYAN, anchor='center', tags=T)
@@ -885,21 +889,18 @@ class Dashboard:
         c = self.c
         T = ('camui',)
         x0, y0, x1, y1 = self.LOCK_BOX
-        c.create_polygon(chamfer(x0, y0, x1, y1, 12), fill=CARD, outline=CARD_EDGE, width=1, tags=T)
-        c.create_line(x0 + 12, y0, x0 + 40, y0, fill=CYAN, width=2, tags=T)
-        c.create_line(x1 - 40, y1, x1 - 12, y1, fill=CYAN, width=2, tags=T)
-        self.text(x0 + 16, y0 + 12, 'CAMERA  //  OV13855 · CAM1', self.f_ui(10, 'bold'), MUTED, tags=T)
-        self.text(x1 - 16, y0 + 12, '3A · 30FPS', self.f_mono(10, 'bold'), GREEN, anchor='ne', tags=T)
+        c.create_polygon(chamfer(x0, y0, x1, y1, CARD_R), fill=CARD, outline=CARD_EDGE, width=1, tags=T)
+        self.text(x0 + 20, y0 + 13, 'CAM1 实时预览', self.f_cjk(11, 'bold'), MUTED, tags=T)
         c.create_rectangle(55, 190, 615, 505, fill=CAM_BG, outline=DARK_3, width=1, tags=T)
         self.cam_img_item = c.create_image(335, 347, tags=T)
-        self.cam_status = self.text(55, 512, '3A 收敛中…', self.f_cjk(9), AMBER, tags=T)
-        self.text(x1 - 16, 512, '左右滑动切换 · 上滑返回', self.f_cjk(8), DIM, anchor='ne', tags=T)
+        self.cam_status = self.text(55, 511, '3A 收敛中…', self.f_cjk(10), AMBER, tags=T)
+        self.text(x1 - 16, 511, '左右滑动切换 · 上滑返回', self.f_cjk(10), MUTED, anchor='ne', tags=T)
         c.itemconfigure(T, state='hidden')
 
     def update_cam_frame(self):
         if not self.cam_status:
             return
-        txt = '实时预览 · 496x278 · 30fps · 3A ON' if (self._cam_active and not state.get('cam_err')) else ('预览异常: ' + str(state.get('cam_err'))[:30] if state.get('cam_err') else '3A 收敛中…')
+        txt = '实时预览' if (self._cam_active and not state.get('cam_err')) else ('预览异常' if state.get('cam_err') else '3A 收敛中…')
         col = GREEN if (self._cam_active and not state.get('cam_err')) else AMBER
         try:
             self.c.itemconfigure(self.cam_status, text=txt, fill=col)
@@ -956,11 +957,11 @@ class Dashboard:
         mode = 'idle'
         if d is None:
             cn, en, col = '无设备', 'NO DEVICE', SLATE
-            meta = '等待 Matter 门锁设备…'
+            meta = '等待 Matter 设备接入…'
         elif is_cam:
             ok = bool(state.get('cam_ok'))
             cn, en, col, mode = ('正常' if ok else '摄像头离线'), '', (GREEN if ok else AMBER), 'idle'
-            meta = 'OV13855 · CAM1 · MIPI 4-LANE'
+            meta = 'CAM1 · 实时预览'
         else:
             raw = d['state']
             online = bool(state['ws'] and state['matter'] and d['avail'] and state.get('lock_ping') is not False)
@@ -976,7 +977,7 @@ class Dashboard:
                 cn, en, col, mode = '动作中', 'ACTUATING', AMBER, 'actuating'
             else:
                 cn, en, col, mode = '未知', 'UNKNOWN', SLATE, 'idle'
-            meta = 'NODE %s · EP %s · CLUSTER 257 · WIFI %s' % (d['node'], d['ep'], 'ONLINE' if online else 'OFFLINE')
+            meta = 'Matter 门锁 · %s' % ('在线' if online else '离线')
         if d is not None and not is_cam and self.busy:
             cn, en, col, mode = '动作中', 'ACTUATING', AMBER, 'actuating'
         ts = state.get('lock_raw_ts') or 0
@@ -1003,11 +1004,11 @@ class Dashboard:
         if mode == 'locked':
             kcol, tcol, krim, trim = GREEN, TRACK_IN, KNOB, TRACK_BG
         elif mode == 'unlocked':
-            kcol, tcol, krim, trim = RED, '#3a1a1e', '#e0555f', '#5c2a31'
+            kcol, tcol, krim, trim = ST_OPEN
         elif mode == 'actuating':
-            kcol, tcol, krim, trim = AMBER, '#3a3117', '#e0a030', '#5c4a24'
+            kcol, tcol, krim, trim = ST_ACT
         else:
-            kcol, tcol, krim, trim = '#5b6c7d', '#1b2733', '#3d4d5e', '#263444'
+            kcol, tcol, krim, trim = ST_OFF
         key = (self.dev_idx, n, is_cam, cn, en, col, meta, rel, rel_col, kcol, tcol, mode)
         if key == self.ov_key:
             return
@@ -1031,7 +1032,7 @@ class Dashboard:
         c.itemconfigure('ovknobbody', fill=kcol)
         c.itemconfigure('ovknobrim', fill=krim)
         try:
-            c.itemconfigure(self.ov_hint, text=('点卡片查看实时画面  ·  仅显示' if is_cam else '轻点开关开/关锁  ·  点卡片看详情'))
+            c.itemconfigure(self.ov_hint, text=('点卡片查看实时画面' if is_cam else '轻点开关开/关锁  ·  点卡片看详情'))
         except Exception:
             pass
         if not is_cam:
@@ -1048,8 +1049,9 @@ class Dashboard:
             else:
                 c.itemconfigure(dot, state='hidden')
         st = 'normal' if n > 1 else 'hidden'
-        for it in (self.ov_prev, self.ov_next, self.ov_swipe_hint):
+        for it in (self.ov_prev, self.ov_next):
             c.itemconfigure(it, state=st)
+        c.itemconfigure(self.ov_swipe_hint, state='hidden')
         if mode == 'locked':
             self.ov_knob_anim(0.0)
         elif mode == 'unlocked':
@@ -1216,11 +1218,6 @@ class Dashboard:
     def on_press(self, ev):
         now = time.time()
         hit = self.hit_test(ev.x, ev.y)
-        kind = (hit[4].upper() if hit else 'NONE')
-        try:
-            self.c.itemconfigure(self.t_touch, text='TOUCH %d,%d → %s' % (ev.x, ev.y, kind), fill=CYAN)
-        except Exception:
-            pass
         if not hit:
             return
         # 仅命中热区才写日志，避免鬼触 NONE 高频 open/write 阻塞主线程
@@ -1381,22 +1378,19 @@ class Dashboard:
         if key != self.last_clock_key:
             self.last_clock_key = key
             wd = '一二三四五六日'[now.weekday()]
-            self.c.itemconfigure(self.t_date, text='%04d.%02d.%02d  //  星期%s' % (now.year, now.month, now.day, wd))
+            self.c.itemconfigure(self.t_date, text='%d月%d日  ·  星期%s' % (now.month, now.day, wd))
         self.root.after(500, self.tick_clock)
 
     def update_time_weather(self):
         loc = state['loc'] or {}
-        parts = [loc.get('city') or '', loc.get('region') or '', loc.get('country') or '']
-        loc_txt = ' · '.join([p for p in parts if p]) or '定位中…'
+        loc_txt = (loc.get('city') or loc.get('region') or '定位中…')
         wea_txt = ('%s  %s°C' % (WMO.get(state['wcode'], '--'), round(state['temp']))) if state['temp'] is not None else '--°C'
-        hum_txt = ('HUMIDITY %s%%  //  OPEN-METEO' % state['hum']) if state['hum'] is not None else 'HUMIDITY --%'
-        key = (loc_txt, wea_txt, hum_txt)
+        key = (loc_txt, wea_txt)
         if key == self._c_tw:
             return
         self._c_tw = key
         self.c.itemconfigure(self.t_loc, text=loc_txt)
         self.c.itemconfigure(self.t_wea, text=wea_txt)
-        self.c.itemconfigure(self.t_hum, text=hum_txt)
 
     def update_status(self):
         c = self.c
@@ -1413,7 +1407,7 @@ class Dashboard:
             return
         self._c_st = key
         try:
-            load_txt = ('%.2f/%.2f' % (load[0], load[1])) if load else '--'
+            load_txt = ('%.2f' % load[0]) if load else '--'
             res_txt = 'LOAD %s  ·  CPU %s' % (
                 load_txt,
                 ('%d%%' % cpup) if cpup is not None else '--%')
@@ -1423,8 +1417,6 @@ class Dashboard:
             pass
         c.itemconfigure(self.h_ha, text='● HA ' + ('ONLINE' if ha else 'OFFLINE'), fill=GREEN if ha else RED)
         c.itemconfigure(self.h_matter, text='● MATTER ' + ('ONLINE' if mat else 'OFFLINE'), fill=GREEN if mat else RED)
-        c.itemconfigure(self.h_temp, text=('CPU %.0f°C' % cpu) if cpu else 'CPU --°C',
-                        fill=(RED if cpu and cpu > 70 else MUTED))
         c.itemconfigure(self.h_wifi, text='WLAN ' + (ip if ip else 'LINK'), fill=(MUTED if ip else SLATE))
 
     def state_style(self):
@@ -1462,13 +1454,19 @@ class Dashboard:
         c.itemconfigure('lock_card', outline=CARD_EDGE)
         c.itemconfigure(self.l_state_cn, text=cn, fill=col)
         c.itemconfigure(self.l_state_en, text=en, fill=col)
-        c.itemconfigure(self.l_row1, text='NODE %s  ·  EP %s  ·  CLUSTER 257' % (node, ep))
-        c.itemconfigure(self.l_row2, text=sub + '  ·  PIN ●●●●●●')
-        c.itemconfigure(self.l_row3, text='TIMED INTERACTION 10s  //  WSS %d' % MATTER_WS_PORT)
+        clean_sub = {
+            'LOCKSTATE 1 · LOCKED': '已连接 · Matter 门锁',
+            'LOCKSTATE 2 · UNLOCKED': '已连接 · Matter 门锁',
+            'LOCKSTATE -- · 指令已发送': '指令已发送',
+            'LOCKSTATE 0 · 超时未确认': '状态未确认，请重试',
+            'LOCKSTATE 0 · MOVING': '正在动作…',
+            'LOCKSTATE --': '等待状态同步',
+        }.get(sub, sub)
+        c.itemconfigure(self.l_row2, text=clean_sub)
         c.itemconfigure(self.l_err, text=err_txt)
         c.itemconfigure(self.btn_txt, text=hint, fill=col)
         c.itemconfigure(self.btn_bg, outline=col, fill=BTN_BG if not self.busy else BTN_BUSY)
-        c.itemconfigure(self.l_hint, text='TOUCH CARD TO TOGGLE' if not self.busy else 'COMMAND IN FLIGHT…')
+        c.itemconfigure(self.l_hint, text='' if not self.busy else '指令发送中…')
         # gauge + icon
         c.itemconfigure(self.g_arc, outline=col)
         c.itemconfigure(self.g_inner, outline=col)
@@ -1476,7 +1474,7 @@ class Dashboard:
         c.itemconfigure(self.icon_key1, fill=col)
         c.itemconfigure(self.icon_key2, fill=col)
         for i, tid in enumerate(self.tick_ids):
-            c.itemconfigure(tid, fill=(col if i % 5 == 0 else '#1a3a4d'))
+            c.itemconfigure(tid, fill=(col if i % 5 == 0 else DARK_3))
         is_open = (state['lock'] == 'unlocked' and not self.busy)
         for it in self.shack_locked + self.shack_open:
             show = (it in self.shack_open) if is_open else (it in self.shack_locked)
@@ -1505,8 +1503,8 @@ class Dashboard:
             c.itemconfigure(row['value'], text=txt)
             frac = 0 if v is None else max(0.0, min(1.0, v / mx))
             w = 304 * frac
-            y = 110 + idx * 38
-            c.coords(row['fill'], 684, y + 18, 684 + max(2, w), y + 18)
+            y = 108 + idx * 40
+            c.coords(row['fill'], 684, y + 20, 684 + max(2, w), y + 20)
             col = CYAN
             if v is not None and v > 85:
                 col = RED
@@ -1528,34 +1526,27 @@ class Dashboard:
         self.hits = [h for h in self.hits if h[4] != 'switch']
         y = 300
         # lock row
-        c.create_polygon(chamfer(682, y, 990, y + 42, 8), fill=DEVROW_BG, outline=DARK_3, width=1, tags=('devrow',))
-        c.create_text(694, y + 12, text='DOOR LOCK', font=self.f_ui(10, 'bold'), fill=FG, anchor='nw', tags=('devrow',))
-        c.create_text(694, y + 27, text='node %s · ep %s · cluster 257' % ((lock['node'], lock['ep']) if lock else ('-', '-')),
-                      font=self.f_mono(8), fill=DIM, anchor='nw', tags=('devrow',))
+        c.create_polygon(chamfer(682, y, 990, y + 42, 10), fill=DEVROW_BG, outline=DARK_3, width=1, tags=('devrow',))
+        c.create_text(696, y + 21, text='DOOR LOCK', font=self.f_ui(11, 'bold'), fill=FG, anchor='w', tags=('devrow',))
         st_col = {'locked': GREEN, 'unlocked': RED, 'transient': AMBER}.get(state['lock'], SLATE)
-        st_txt = {'locked': 'LOCKED', 'unlocked': 'OPEN', 'transient': 'MOVING'}.get(state['lock'], 'N/A')
+        st_txt = {'locked': '已锁定', 'unlocked': '已解锁', 'transient': '动作中'}.get(state['lock'], '未知')
         if not online:
-            st_col, st_txt = AMBER, 'OFFLINE'
-        c.create_text(980, y + 21, text=st_txt, font=self.f_ui(10, 'bold'), fill=st_col, anchor='e', tags=('devrow',))
+            st_col, st_txt = AMBER, '离线'
+        c.create_text(978, y + 21, text=st_txt, font=self.f_cjk(11, 'bold'), fill=st_col, anchor='e', tags=('devrow',))
         y += 52
         # onoff rows
         for o in onoff[:2]:
-            c.create_polygon(chamfer(682, y, 990, y + 42, 8), fill=DEVROW_BG, outline=DARK_3, width=1, tags=('devrow',))
-            c.create_text(694, y + 12, text='ONOFF  N%s' % o['node'], font=self.f_ui(10, 'bold'), fill=FG, anchor='nw', tags=('devrow',))
-            c.create_text(694, y + 27, text='ep %s · cluster 6' % o['ep'], font=self.f_mono(8), fill=DIM, anchor='nw', tags=('devrow',))
+            c.create_polygon(chamfer(682, y, 990, y + 42, 10), fill=DEVROW_BG, outline=DARK_3, width=1, tags=('devrow',))
+            c.create_text(696, y + 21, text='ONOFF  N%s' % o['node'], font=self.f_ui(11, 'bold'), fill=FG, anchor='w', tags=('devrow',))
             x0, y0, x1, y1 = 920, y + 9, 982, y + 33
             on = o['on']
-            c.create_polygon(chamfer(x0, y0, x1, y1, 6), fill=('#0d3b33' if on else '#1a2330'),
-                             outline=(GREEN if on else DIM), width=2, tags=('devrow',))
+            c.create_polygon(chamfer(x0, y0, x1, y1, 8), fill=(SW_ON_BG if on else SW_OFF_BG),
+                             outline=(GREEN if on else DIM), width=1, tags=('devrow',))
             c.create_text((x0 + x1) // 2, (y0 + y1) // 2, text=('ON' if on else 'OFF'), font=self.f_mono(9, 'bold'),
-                          fill=(GREEN if on else MUTED), tags=('devrow',))
+                          fill=(SW_ON_FG if on else MUTED), tags=('devrow',))
             self.hits.append((x0, y0, x1, y1, 'switch', o))
             y += 52
-        if not onoff:
-            c.create_text(684, 404, text='ONOFF 0  ·  配对 Matter 灯/开关后自动出现', font=self.f_cjk(9), fill=DIM, anchor='nw', tags=('devrow',))
-        c.itemconfigure(self.dev_note, text='NODES %d  ·  ONOFF %d  ·  %s' % (
-            len([n for n in nodes.values() if n.get('available', True)]), len(onoff),
-            'TOUCH TO TOGGLE' if onoff else 'WAITING FOR DEVICE'))
+        c.itemconfigure(self.dev_empty, state=('hidden' if onoff else 'normal'))
 
     def update_log(self):
         evs = list(state['events'])[-4:]
@@ -1563,12 +1554,24 @@ class Dashboard:
             evs = ['[boot] HUD ready · touch enabled', '[boot] lock control via matter-server WS']
         while len(evs) < 4:
             evs.insert(0, '')
+        import re
         lines = []
         for line in evs[-4:]:
-            if len(line) > 44:
-                line = line[:43] + '…'
-            col = CYAN if '>>>' in line else (RED if '失败' in line else MUTED)
-            lines.append((line, col))
+            # 保留时间戳，过滤内部协议字段，只呈现可读摘要
+            m = re.match(r'^(\d{2}:\d{2})(?::\d{2})?\s+(.*)$', line)
+            ts, msg = (m.group(1), m.group(2)) if m else ('', line)
+            msg = re.sub(r'^LOCKSTATE\s+\d+\s*→\s*', '', msg)
+            if msg.startswith('>>> '):
+                body = msg[4:]
+                msg = ('已发送开锁指令' if 'UNLOCK' in body else '已发送上锁指令') if 'LOCK' in body else '指令已发送'
+            elif msg.startswith('[boot] HUD ready'):
+                msg = '系统就绪'
+            elif msg.startswith('[boot] lock control'):
+                msg = ''
+            if len(msg) > 18:
+                msg = msg[:17] + '…'
+            col = RED if ('失败' in msg or '离线' in msg) else MUTED
+            lines.append(('%s  %s' % (ts, msg) if msg else '', col))
         key = tuple(lines)
         if key == self._c_log:
             return
@@ -1616,7 +1619,7 @@ class Dashboard:
 
 
 # ---------- direct touch reader (ghost-touch filter) ----------
-TOUCH_DEV = '/dev/input/event5'
+TOUCH_DEV = os.environ.get('OK3576_TOUCH_DEV', '/dev/input/event5')
 GHOST_Y = 12   # 顶部边缘鬼触过滤带（像素）
 
 
