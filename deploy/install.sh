@@ -131,7 +131,7 @@ else
 fi
 
 # ---------- 5) 启动脚本 ----------
-for s in wait-net.sh matter-start.sh ha-chroot-start.sh ha-gui-start.sh ha-wifi-watch.sh startup-tune.sh; do
+for s in wait-net.sh matter-start.sh ha-chroot-start.sh ha-gui-start.sh ha-wifi-watch.sh startup-tune.sh camera-iq-fix.sh; do
     install_file "$ROOT_DIR/deploy/scripts/$s" "/usr/local/bin/$s" 0755
 done
 
@@ -164,6 +164,7 @@ warn "即将重启 HA Matter / Xorg / HUD 服务（短暂中断屏幕显示）"
 systemctl restart ha-xorg.service || true
 sleep 1
 systemctl restart matter-server.service || true
+bash /usr/local/bin/camera-iq-fix.sh || warn "camera IQ 修正失败，可手动运行 /usr/local/bin/camera-iq-fix.sh"
 systemctl restart ha-gui.service || true
 systemctl restart ha-wifi-watch.timer || true
 log "可选启动优化：bash /usr/local/bin/startup-tune.sh（跳过 DCL 50s 拉取、收紧 Matter WS 监听）"

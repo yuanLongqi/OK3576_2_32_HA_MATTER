@@ -302,7 +302,9 @@ def lock_devices():
 
 
 # ---- camera: OV13855 on CAM1, display only (no capture/storage) ----
-CAM_SRC_W, CAM_SRC_H = 496, 278
+# RKISP 输出宽高须 64 对齐（否则驱动报 not support / 3A stats invalid）：
+# 1600x896 = 64*25 x 64*14，接近 16:9 且为窗口 584x328 的超采样源。
+CAM_SRC_W, CAM_SRC_H = 1600, 896
 CAM_DW, CAM_DH = 496, 278
 CAM_FIFO = '/tmp/cam_live.fifo'
 PPM_HDR_LEN = len(b'P6\n%d %d\n255\n' % (CAM_DW, CAM_DH))
@@ -311,6 +313,7 @@ _cam_v4l2 = None
 _cam_ff = None
 _cam_lock = threading.Lock()
 _cam_gen = 0
+_cam_starting = False
 
 
 def cam_check_loop():
@@ -329,11 +332,12 @@ def cam_check_loop():
             state['cam_live'] = bool(live)
             # 在预览页但取流进程异常退出时自动重启，避免黑屏卡住
             if (ok and state.get('page') == 'cam'
-                    and os.environ.get('OK3576_NO_CAM') != '1' and not live):
+                    and os.environ.get('OK3576_NO_CAM') != '1' and not live
+                    and not _cam_starting):
                 start_cam_preview()
         except Exception:
             pass
-        time.sleep(3)
+        time.sleep(1)
 
 
 def all_devices():
@@ -411,50 +415,79 @@ def _kill_stale_cam_procs():
                     pass
 
 
+def _ensure_rkaiq_ready(timeout=6.0):
+    """启动 rkaiq_3A 并等它进入 wait stream start 状态后再开流。
+    首次冷启动 3A 初始化慢于 v4l2 开流时会错过 stream-start 事件，
+    导致 AE/AWB 永远停在初始值（首屏发暗偏绿）；先等就绪可彻底避免。"""
+    try:
+        subprocess.run(['systemctl', 'start', 'rkaiq_3A'], timeout=5,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        try:
+            out = subprocess.run(
+                ['journalctl', '-u', 'rkaiq_3A', '-n', '1', '--no-pager', '-o', 'cat'],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=2)
+            last = out.stdout.decode('utf-8', 'ignore').strip()
+        except Exception:
+            last = ''
+        if 'wait stream start event' in last and 'success' not in last:
+            return True
+        time.sleep(0.15)
+    return False
+
+
 def start_cam_preview():
-    """Start 3A + native C X11 MIT-SHM preview (496x278 NV12@30, display only)."""
+    """Start 3A + native C X11 MIT-SHM preview (1600x896 NV12 -> 584x328, display only)."""
     if os.environ.get('OK3576_NO_CAM') == '1':
         return
-    global _cam_v4l2, _cam_ff, _cam_gen
+    global _cam_v4l2, _cam_ff, _cam_gen, _cam_starting
     with _cam_lock:
-        _cam_gen += 1
-        gen = _cam_gen
-        # 每次进入预览先彻底清理本组与历史孤儿，避免设备被占导致 v4l2-ctl 立刻退出
-        _reap_cam_procs()
-        _kill_stale_cam_procs()
-        if state.get('page') != 'cam' or gen != _cam_gen:
+        if _cam_starting:
             return
+        _cam_starting = True
         try:
-            subprocess.run(['systemctl', 'start', 'rkaiq_3A'], timeout=5,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except Exception:
-            pass
-        try:
-            if os.path.exists(CAM_FIFO):
-                os.unlink(CAM_FIFO)
-            os.mkfifo(CAM_FIFO)
-        except Exception as e:
-            state['cam_err'] = str(e)
-            return
-        env = dict(os.environ)
-        env['DISPLAY'] = ':0'
-        try:
-            _cam_ff = subprocess.Popen(
-                ['/userdata/ha-gui/cam_display', '44', '208', '584', '328', CAM_FIFO,
-                 str(CAM_SRC_W), str(CAM_SRC_H)],
-                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                start_new_session=True)
-            time.sleep(0.15)
-            _cam_v4l2 = subprocess.Popen(
-                ['v4l2-ctl', '-d', '/dev/video-camera0',
-                 '--set-fmt-video=width=%d,height=%d,pixelformat=NV12' % (CAM_SRC_W, CAM_SRC_H),
-                 '--stream-mmap', '--stream-count=100000', '--stream-to=' + CAM_FIFO],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                start_new_session=True)
-        except Exception as e:
-            state['cam_err'] = str(e)
-            return
-        state['cam_err'] = ''
+            _cam_gen += 1
+            gen = _cam_gen
+            # 每次进入预览先彻底清理本组与历史孤儿，避免设备被占导致 v4l2-ctl 立刻退出
+            _reap_cam_procs()
+            _kill_stale_cam_procs()
+            if state.get('page') != 'cam' or gen != _cam_gen:
+                return
+            _ensure_rkaiq_ready()
+            if state.get('page') != 'cam' or gen != _cam_gen:
+                return
+            try:
+                if os.path.exists(CAM_FIFO):
+                    os.unlink(CAM_FIFO)
+                os.mkfifo(CAM_FIFO)
+            except Exception as e:
+                state['cam_err'] = str(e)
+                return
+            env = dict(os.environ)
+            env['DISPLAY'] = ':0'
+            try:
+                _cam_ff = subprocess.Popen(
+                    ['/userdata/ha-gui/cam_display', '44', '208', '584', '328', CAM_FIFO,
+                     str(CAM_SRC_W), str(CAM_SRC_H)],
+                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    start_new_session=True)
+                time.sleep(0.15)
+                _cam_v4l2 = subprocess.Popen(
+                    ['v4l2-ctl', '-d', '/dev/video-camera0',
+                     '--set-fmt-video=width=%d,height=%d,pixelformat=NV12' % (CAM_SRC_W, CAM_SRC_H),
+                     '--stream-mmap', '--stream-count=100000', '--stream-to=' + CAM_FIFO],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    start_new_session=True)
+            except Exception as e:
+                state['cam_err'] = str(e)
+                return
+            state['cam_err'] = ''
+            state['cam_live'] = False
+        finally:
+            _cam_starting = False
 
 def stop_cam_preview():
     global _cam_v4l2, _cam_ff, _cam_gen

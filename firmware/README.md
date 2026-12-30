@@ -4,10 +4,10 @@
 
 | 文件 | 大小 | 说明 |
 |---|---|---|
-| `ok3576_boot_p3_i77_test.img` | 64 MiB | **测试镜像（推荐）**：出厂 boot 分区 + I77 开机 Logo，实机验证启动正常（sha256 `7327cfcb...`） |
-| `ok3576_hud_i77_v1.2.0.tar.gz` | 33 KiB | **HUD v1.2.0 固件包**：亮白 Apple 风格 8pt 网格 + `Author: I77` + CPU/GPU 负载 + CAM1 圆角铺满/暗部抬升 + 列表滚动 + 触摸鬼触修复；含板端已编译的 ARM64 `cam_display` 二进制与 `gui.py`（sha256 `7327cfcb...`） |
+| `ok3576_boot_p3_i77_test.img` | 64 MiB | **测试镜像（推荐）**：出厂 boot 分区 + I77 开机 Logo，实机验证启动正常（sha256 `3918c3ee...`） |
+| `ok3576_hud_i77_v1.2.0.tar.gz` | 33 KiB | **HUD v1.2.0 固件包**：亮白 Apple 风格 8pt 网格 + `Author: I77` + CPU/GPU 负载 + CAM1 1600×896 圆角预览 + 列表滚动 + 触摸鬼触修复 + 相机 IQ 修复脚本；含板端已编译的 ARM64 `cam_display` 二进制与 `gui.py`（sha256 `999deb88...`） |
 | `ok3576_boot_p3_factory.img` | 64 MiB | **出厂原版备份**：用于回滚 / 生成自定义 Logo 镜像 |
-| `door_lock_esp32s3.bin` | 1.6 MiB (1,646,464 B) | **ESP32-S3 Matter 门锁固件**：esp-matter `door_lock` 示例编译产物（TEST_PRODUCT，Wi-Fi + DoorLock cluster 257，开锁后约 5 秒自动落锁，sha256 `7327cfcb...`） |
+| `door_lock_esp32s3.bin` | 1.6 MiB (1,646,464 B) | **ESP32-S3 Matter 门锁固件**：esp-matter `door_lock` 示例编译产物（TEST_PRODUCT，Wi-Fi + DoorLock cluster 257，开锁后约 5 秒自动落锁，sha256 `853f36ce...`） |
 | `i77_logo.bmp` | 360054 B | 400×300 24bpp 开机 Logo（同时用于 U-Boot 与内核阶段） |
 | `sha256sums.txt` | - | 校验清单 |
 
@@ -20,7 +20,9 @@
 tar -xzf firmware/ok3576_hud_i77_v1.2.0.tar.gz -C /tmp/ok3576_hud
 cd /tmp/ok3576_hud && ./install_hud.sh
 ```
-包内 `cam_display` 为板端已验证的 ARM64 aarch64 ELF 二进制（含 XShape 圆角、暗部抬升、亮度加权白平衡、等比铺满），`install_hud.sh` 会自动备份旧文件、校验 SHA256 并重启 `ha-gui.service`。
+包内 `cam_display` 为板端已验证的 ARM64 aarch64 ELF 二进制（含 XShape 圆角、3x3 盒式降采样、首屏 30 帧预热、暗部抬升、等比铺满），`install_hud.sh` 会自动备份旧文件、校验 SHA256、清理占用中的预览进程并重启 `ha-gui.service`。
+
+> **相机 IQ 说明**：`install_hud.sh` 会调用 `camera-iq-fix.sh`（幂等）把 OV13855 的 IQ 切到手动白平衡 `[2.13, 1, 1, 1.44]`（原厂 AWB 在无白点场景会锁在初始增益导致首屏偏绿），原 IQ 备份在 `/userdata/backup/iq/ov13855_CMK-OT2016-FV1_default.json.orig`。全量部署 `deploy/install.sh` 也会自动应用该修正（`deploy/scripts/camera-iq-fix.sh`）。HUD 以 1600×896（64 对齐，满足 RKISP 驱动要求）取流，避免 496×278 触发 `not support, should be 64 aligned` 与 3A stats invalid。
 
 **方法二：从源码在板端编译安装**（适合需要自行修改源码的场景）
 ```bash

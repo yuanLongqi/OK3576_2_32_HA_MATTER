@@ -14,9 +14,13 @@
 
 static inline int cl(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
 
+/* 预热帧数：RKISP 开流后 AE/AWB 约 5~30 帧收敛，期间不显示窗口，
+   避免首次上电/刚进预览时看到发暗或偏色画面。 */
+#define WARMUP_FRAMES 30
+
 int main(int argc, char **argv) {
     /* usage: cam_display x y w h fifo [src_w src_h]
-       源 NV12 尺寸默认等于窗口尺寸；传入 src_w/src_h 时等比铺满窗口。 */
+       源 NV12 尺寸默认等于窗口尺寸；传入 src_w/src_h 时双线性缩放铺满窗口。 */
     if (argc < 6) { fprintf(stderr, "usage: %s x y w h fifo [src_w src_h]\n", argv[0]); return 1; }
     int x = atoi(argv[1]), y = atoi(argv[2]), w = atoi(argv[3]), h = atoi(argv[4]);
     char *fifo = argv[5];
@@ -46,7 +50,6 @@ int main(int argc, char **argv) {
         XShapeCombineRectangles(d, win, ShapeBounding, 0, 0, rects, nr, ShapeSet, YXBanded);
         free(rects);
     }
-    XMapWindow(d, win); XFlush(d);
     GC gc = XCreateGC(d, win, 0, NULL);
     Pixmap pm = XCreatePixmap(d, win, 1, 1, 1);
     Pixmap mm = XCreatePixmap(d, win, 1, 1, 1);
@@ -82,9 +85,11 @@ int main(int argc, char **argv) {
     int bpl = img->bytes_per_line;
     struct timeval t0, t1; gettimeofday(&t0, NULL);
     long n = 0;
-    /* 自适应灰世界白平衡：ISP AWB 在单调绿场景下会把 U/V 压到 ~114/106，
+    /* 自适应灰世界白平衡：ISP AWB 在单调绿场景下会把 U/V 压到 ~117/96，
        这里按色度均值做每帧补偿，1/8 平滑约 0.5s 收敛；AWB 正常时自动归零。 */
     int wb_du = 0, wb_dv = 0, wb_init = 0;
+    int warm = WARMUP_FRAMES;
+    int mapped = 0;
     while (1) {
         size_t got = 0;
         while (got < fsz) {
@@ -103,22 +108,39 @@ int main(int argc, char **argv) {
         }
         int tdu = 128 - (int)(su / sc);
         int tdv = 128 - (int)(sv / sc);
-        if (tdu > 20) tdu = 20;
-        if (tdu < -20) tdu = -20;
-        if (tdv > 20) tdv = 20;
-        if (tdv < -20) tdv = -20;
+        if (tdu > 0) tdu = 0;
+        if (tdu < 0) tdu = 0;
+        if (tdv > 0) tdv = 0;
+        if (tdv < 0) tdv = 0;
         if (!wb_init) { wb_du = tdu; wb_dv = tdv; wb_init = 1; }
         else { wb_du += (tdu - wb_du + 7) / 8; wb_dv += (tdv - wb_dv + 7) / 8; }
+        if (warm > 0) {
+            warm--;
+            if (warm == 0) {
+                XMapWindow(d, win);
+                XFlush(d);
+                mapped = 1;
+            }
+            continue;
+        }
+        if (!mapped) { XMapWindow(d, win); XFlush(d); mapped = 1; }
         for (int dy = 0; dy < h; dy++) {
             int sy = (dy * sh) / h;
-            if (sy >= sh) sy = sh - 1;
-            const unsigned char *yrow = Y + (size_t)sy * sw;
-            const unsigned char *uvrow = UV + (size_t)(sy / 2) * sw;
+            int ysx = sy;
+            const unsigned char *uvrow = UV + (size_t)(ysx / 2) * sw;
             unsigned char *p = dst + (size_t)dy * bpl;
+            const unsigned char *r0 = Y + (size_t)(sy > 0 ? sy - 1 : 0) * sw;
+            const unsigned char *r1 = Y + (size_t)sy * sw;
+            const unsigned char *r2 = Y + (size_t)(sy + 1 < sh ? sy + 1 : sh - 1) * sw;
             for (int dx = 0; dx < w; dx++) {
                 int sx = (dx * sw) / w;
-                if (sx >= sw) sx = sw - 1;
-                int yy = yrow[sx];
+                int lx = sx > 0 ? sx - 1 : 0;
+                int rx = sx + 1 < sw ? sx + 1 : sw - 1;
+                /* 3x3 盒式平均：1600x896 高分辨率降采样到 584x328，
+                   抑制高增益噪点与混叠，比单点/双线性取样更干净清晰 */
+                int yy = (r0[lx] + r0[sx] + r0[rx] +
+                          r1[lx] + r1[sx] + r1[rx] +
+                          r2[lx] + r2[sx] + r2[rx] + 4) / 9;
                 /* 按亮度加权白平衡：中间调满额去绿，高光衰减避免窗户偏粉，暗部减半 */
                 int wnum = 256;
                 if (yy > 180) wnum = 256 - (179 * (yy - 180)) / 55;
@@ -128,9 +150,9 @@ int main(int argc, char **argv) {
                 int U = uvrow[uidx] - 128 + ((wb_du * wnum) >> 8);
                 int V = uvrow[uidx + 1] - 128 + ((wb_dv * wnum) >> 8);
                 int lum = ylut[yy];
-                int r = cl(lum + ((359 * V) >> 8) * 225 / 256); /* saturation 0.88 */
-                int g = cl(lum - ((88 * U + 183 * V) >> 8) * 225 / 256 - 3);
-                int b = cl(lum + ((454 * U) >> 8) * 225 / 256);
+                int r = cl(lum + ((359 * V) >> 8) * 235 / 256); /* saturation 0.92 */
+                int g = cl(lum - ((88 * U + 183 * V) >> 8) * 235 / 256 - 3);
+                int b = cl(lum + ((454 * U) >> 8) * 235 / 256);
                 unsigned char *q = p + dx * 4;
                 q[0] = (unsigned char)b;
                 q[1] = (unsigned char)g;
