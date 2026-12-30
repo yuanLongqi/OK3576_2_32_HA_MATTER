@@ -10,6 +10,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/XShm.h>
+#include <X11/extensions/shape.h>
 
 static inline int cl(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
 
@@ -28,6 +29,23 @@ int main(int argc, char **argv) {
     Visual *vis = DefaultVisual(d, DefaultScreen(d));
     int dep = DefaultDepth(d, DefaultScreen(d));
     Window win = XCreateSimpleWindow(d, root, x, y, w, h, 0, 0, 0);
+    /* XShape 圆角裁切：与 HUD 取景框 chamfer(...,14) 贴合，避免矩形画面盖住圆角 */
+    int sev = 0, serr = 0;
+    if (XShapeQueryExtension(d, &sev, &serr)) {
+        const int r = 14;
+        static const int inset14[14] = {14,9,7,5,4,3,3,2,1,1,1,0,0,0};
+        XRectangle *rects = malloc(sizeof(XRectangle) * (size_t)h);
+        int nr = 0;
+        for (int dy = 0; dy < h; dy++) {
+            int edge = (dy < r) ? dy : ((dy >= h - r) ? (h - 1 - dy) : r);
+            int ins = (edge < r) ? inset14[edge] : 0;
+            rects[nr].x = (short)ins; rects[nr].y = (short)dy;
+            rects[nr].width = (unsigned short)(w - 2 * ins); rects[nr].height = 1;
+            nr++;
+        }
+        XShapeCombineRectangles(d, win, ShapeBounding, 0, 0, rects, nr, ShapeSet, YXBanded);
+        free(rects);
+    }
     XMapWindow(d, win); XFlush(d);
     GC gc = XCreateGC(d, win, 0, NULL);
     Pixmap pm = XCreatePixmap(d, win, 1, 1, 1);

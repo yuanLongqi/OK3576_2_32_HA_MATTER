@@ -3,6 +3,7 @@ message: "If you use this SDK in your project or research, please cite it as bel
 title: "OK3576-C HA + Matter SDK"
 type: software
 authors:
+  - name: "I77"
   - name: "OK3576 HA Matter SDK Contributors"
 repository-code: "https://gitee.com/yuanlongqi/ok3576_2_32_-ha_-matter_-sdk"
 url: "https://gitee.com/yuanlongqi/ok3576_2_32_-ha_-matter_-sdk"

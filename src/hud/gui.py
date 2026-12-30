@@ -103,7 +103,7 @@ state = {
     'onoff': [], 'nodes': {},
     'temp': None, 'hum': None, 'wcode': None, 'loc': DEFAULT_LOC.copy(), 'loc_ok': False,
     'ha': False, 'matter': False, 'ws': False, 'ip': '',
-    'cpu': None, 'cpu_pct': None, 'load': None, 'mem_pct': None, 'disk_pct': None, 'uptime': None, '_cpu_stat': None,
+    'cpu': None, 'cpu_pct': None, 'gpu_pct': None, 'load': None, 'mem_pct': None, 'disk_pct': None, 'uptime': None, '_cpu_stat': None,
     'log': '', 'events': deque(maxlen=6), 'dirty': True, 'err': '', 'err_until': 0,
     'lock_ip': '', 'lock_ping': None, 'ping_fail': 0,
     'lock_raw': None, 'lock_raw_ts': 0.0,
@@ -488,6 +488,13 @@ def sys_loop():
         except Exception:
             pass
         try:
+            import glob as _glob
+            for _gp in _glob.glob('/sys/class/devfreq/*gpu*/load'):
+                state['gpu_pct'] = int(open(_gp).read().split('@')[0].strip())
+                break
+        except Exception:
+            pass
+        try:
             mi = {}
             with open('/proc/meminfo') as f:
                 for line in f:
@@ -745,9 +752,9 @@ class Dashboard:
         c.create_line(0, 48, self.W, 48, fill=HEAD_LINE, width=1, tags=('head',))
         self.text(20, 14, 'OK3576-C', self.f_ui(16, 'bold'), CYAN)
         self.text(132, 14, 'I77', self.f_ui(16, 'bold'), MUTED)
-        self.h_ha = self.text(552, 17, '● HA', self.f_ui(11), SLATE, anchor='e')
-        self.h_matter = self.text(654, 17, '● MATTER', self.f_ui(11), SLATE, anchor='e')
-        self.h_res = self.text(836, 17, 'LOAD --  ·  CPU --%', self.f_ui(11), MUTED, anchor='e')
+        self.h_ha = self.text(490, 17, '● HA', self.f_ui(11), SLATE, anchor='e')
+        self.h_matter = self.text(590, 17, '● MATTER', self.f_ui(11), SLATE, anchor='e')
+        self.h_res = self.text(836, 17, 'LOAD --  ·  CPU --%  ·  GPU --%', self.f_ui(11), MUTED, anchor='e')
         self.h_wifi = self.text(1004, 17, 'WLAN --', self.f_ui(11), MUTED, anchor='e')
 
         # time panel：40:13 光学比例，时钟底边与天气底边对齐，统一 20px 内边距
@@ -1060,7 +1067,6 @@ class Dashboard:
         st = 'normal' if n > 1 else 'hidden'
         for it in (self.ov_prev, self.ov_next):
             c.itemconfigure(it, state=st)
-        c.itemconfigure(self.ov_swipe_hint, state='hidden')
         if mode == 'locked':
             self.ov_knob_anim(0.0)
         elif mode == 'unlocked':
@@ -1411,16 +1417,18 @@ class Dashboard:
         mem = state.get('mem_pct')
         disk = state.get('disk_pct')
         ip = state.get('ip') or ''
-        key = (ha, mat, cpu, ip, cpup, load, mem, disk)
+        gpup = state.get('gpu_pct')
+        key = (ha, mat, cpu, ip, cpup, gpup, load, mem, disk)
         if key == self._c_st:
             return
         self._c_st = key
         try:
             load_txt = ('%.2f' % load[0]) if load else '--'
-            res_txt = 'LOAD %s  ·  CPU %s' % (
+            res_txt = 'LOAD %s  ·  CPU %s  ·  GPU %s' % (
                 load_txt,
-                ('%d%%' % cpup) if cpup is not None else '--%')
-            hot = (cpup is not None and cpup > 85) or (load and load[0] > 4.0)
+                ('%d%%' % cpup) if cpup is not None else '--%',
+                ('%d%%' % gpup) if gpup is not None else '--%')
+            hot = (cpup is not None and cpup > 85) or (gpup is not None and gpup > 85) or (load and load[0] > 4.0)
             self.c.itemconfigure(self.h_res, text=res_txt, fill=(RED if hot else MUTED))
         except Exception:
             pass

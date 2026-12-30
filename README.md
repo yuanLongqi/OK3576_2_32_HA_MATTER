@@ -9,6 +9,8 @@
 [![Gitee](https://img.shields.io/badge/Gitee-yuanlongqi%2Fok3576__2__32__-ha__-matter__-sdk-c71d36.svg)](https://gitee.com/yuanlongqi/ok3576_2_32_-ha_-matter_-sdk)
 [![Audit: Passed](https://img.shields.io/badge/Audit-Passed%20%7C%205248fd5-brightgreen.svg)](docs/审核结论_一页版.md)
 
+**作者（英文）**：I77
+
 **关键词 / Topics**：`Home Assistant` · `Matter` · `RK3576` · `OK3576-C` · `ESP32-S3` · `智能家居` · `嵌入式Linux` · `Ubuntu 24.04` · `触摸屏 HUD` · `智能门锁` · `开源固件` · `AI 协助部署`
 
 **项目主页 / 文档入口**：[Gitee 仓库](https://gitee.com/yuanlongqi/ok3576_2_32_-ha_-matter_-sdk) · [新手部署](docs/02_手动部署指南.md) · [AI 协助部署](docs/03_AI协助部署指南.md) · [审核结论一页版](docs/审核结论_一页版.md)
