@@ -42,6 +42,19 @@ systemctl restart matter-server.service
 
 实测：冷启动 `/tmp/gui_perf.log` 只有一行 `set_page overview`，抓屏确认停在设备卡片页。
 
+## 3c. CAM1 冷启动偏绿 / 快速白平衡补偿（2026-12-30）
+
+现象：冷启动进 CAM1 详情页，画面发黄绿，有物体扫过才恢复。
+
+实验结论：
+- 原始 SDK 组件（`rkaiq_3A_server`、`ov13855_CMK-OT2016-FV1_default.json`、`ov13855 3-0036` 驱动）均未改动；
+- AWB 实际**快速收敛（1 秒内）**，但单调绿场景使其把绿色误判为白点，色度均值 `U=114 / V=106`（中性应为 128/128），导致原始 NV12 帧 RGB `[55,143,84]` 偏绿；
+- 1280×720 / 512×288 / 496×278 原始帧色彩一致，排除分辨率与 64 对齐告警；流运行中重启 3A 无效（卡在 `wait stream start event`），停流重启反而更绿。
+
+修复（`src/hud/cam_display.c`）：在 NV12→XRGB 转换前按 UV 均值做**自适应灰世界色度补偿**，限幅 ±32，每帧 1/8 平滑（约 0.5s 收敛），AWB 正常时自动归零。不改 ISP/IQ、不碰 3A 服务。
+
+实测：RGB 从 `[55,143,84]` → `[87.7,95.2,95.5]`（2 秒内收敛），`cam_display` 保持 28.9~30fps；编译命令 `gcc -O3 -o /userdata/ha-gui/cam_display src/hud/cam_display.c -lX11 -lXext`，原二进制备份为 `cam_display.bak_wb_<时间戳>`。
+
 ## 4. 回滚
 
 ```bash

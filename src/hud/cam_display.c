@@ -48,6 +48,9 @@ int main(int argc, char **argv) {
     int bpl = img->bytes_per_line;
     struct timeval t0, t1; gettimeofday(&t0, NULL);
     long n = 0;
+    /* 自适应灰世界白平衡：ISP AWB 在单调绿场景下会把 U/V 压到 ~114/106，
+       这里按色度均值做每帧补偿，1/8 平滑约 0.5s 收敛；AWB 正常时自动归零。 */
+    int wb_du = 0, wb_dv = 0, wb_init = 0;
     while (1) {
         size_t got = 0;
         while (got < fsz) {
@@ -56,6 +59,19 @@ int main(int argc, char **argv) {
             got += (size_t)r;
         }
         const unsigned char *Y = nv, *UV = nv + ys;
+        long su = 0, sv = 0, sc = 0;
+        for (int yy = 0; yy < h; yy += 4) {
+            const unsigned char *uv = UV + (size_t)(yy / 2) * w;
+            for (int xx = 0; xx < w; xx += 4) {
+                su += uv[0]; sv += uv[1]; sc++;
+                uv += 4;
+            }
+        }
+        int tdu = 128 - (int)(su / sc), tdv = 128 - (int)(sv / sc);
+        if (tdu > 32) tdu = 32; if (tdu < -32) tdu = -32;
+        if (tdv > 32) tdv = 32; if (tdv < -32) tdv = -32;
+        if (!wb_init) { wb_du = tdu; wb_dv = tdv; wb_init = 1; }
+        else { wb_du += (tdu - wb_du + 7) / 8; wb_dv += (tdv - wb_dv + 7) / 8; }
         for (int yy = 0; yy < h; yy += 2) {
             unsigned char *p0 = dst + (size_t)yy * bpl;
             unsigned char *p1 = p0 + bpl;
@@ -63,7 +79,7 @@ int main(int argc, char **argv) {
             const unsigned char *y1 = y0 + w;
             const unsigned char *uv = UV + (size_t)(yy / 2) * w;
             for (int xx = 0; xx < w; xx += 2) {
-                int U = uv[0] - 128, V = uv[1] - 128;
+                int U = uv[0] - 128 + wb_du, V = uv[1] - 128 + wb_dv;
                 int rv = (359 * V) >> 8;
                 int gu = -((88 * U + 183 * V) >> 8) - 3;
                 int bu = (454 * U) >> 8;
