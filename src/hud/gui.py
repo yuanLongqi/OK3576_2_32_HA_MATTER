@@ -104,6 +104,7 @@ state = {
     'temp': None, 'hum': None, 'wcode': None, 'loc': DEFAULT_LOC.copy(), 'loc_ok': False,
     'ha': False, 'matter': False, 'ws': False, 'ip': '',
     'cpu': None, 'cpu_pct': None, 'gpu_pct': None, 'load': None, 'mem_pct': None, 'disk_pct': None, 'uptime': None, '_cpu_stat': None,
+    '_gpu_stat': None,
     'log': '', 'events': deque(maxlen=60), 'dirty': True, 'err': '', 'err_until': 0,
     'lock_ip': '', 'lock_ping': None, 'ping_fail': 0,
     'lock_raw': None, 'lock_raw_ts': 0.0,
@@ -488,12 +489,26 @@ def sys_loop():
         except Exception:
             pass
         try:
-            import glob as _glob
-            for _gp in _glob.glob('/sys/class/devfreq/*gpu*/load'):
-                state['gpu_pct'] = int(open(_gp).read().split('@')[0].strip())
-                break
+            # Mali GPU 利用率：用 dvfs_utilization 的 busy/idle 差值，反映 glamor 加速的实际占用
+            _t = open('/sys/kernel/debug/mali0/dvfs_utilization').read()
+            _p = _t.replace(':', ' ').split()
+            _busy = int(_p[_p.index('busy_time') + 1])
+            _idle = int(_p[_p.index('idle_time') + 1])
+            _prev = state.get('_gpu_stat')
+            if _prev and (_busy + _idle) > (_prev[0] + _prev[1]):
+                _db = _busy - _prev[0]
+                _di = _idle - _prev[1]
+                if _db + _di > 0:
+                    state['gpu_pct'] = int(round(100.0 * _db / (_db + _di)))
+            state['_gpu_stat'] = (_busy, _idle)
         except Exception:
-            pass
+            try:
+                import glob as _glob
+                for _gp in _glob.glob('/sys/class/devfreq/*gpu*/load'):
+                    state['gpu_pct'] = int(open(_gp).read().split('@')[0].strip())
+                    break
+            except Exception:
+                pass
         try:
             mi = {}
             with open('/proc/meminfo') as f:
@@ -656,6 +671,9 @@ def chamfer(x0, y0, x1, y1, c=12):
     return pts
 
 
+BOOT_TS = time.time()  # HUD 进程启动时刻，用于区分「准备中」与「离线」
+
+
 class Dashboard:
     W, H = 1024, 600
     # 8pt 网格：左右 20 边距、16 列距/卡距，上下边线两列严格对齐
@@ -734,6 +752,12 @@ class Dashboard:
 
         self.root.after(100, self.tick_clock)
         self.root.after(150, self.tick_ui)
+        self._blink_on = True
+        self._ever_ha = False
+        self._ever_mat = False
+        self._ha_state = 'prep'
+        self._mat_state = 'prep'
+        self.root.after(500, self._blink_tick)
         self.root.after(60, self.drain_touches)
         pass  # scan-line animation disabled (low CPU)
 
@@ -756,18 +780,23 @@ class Dashboard:
     # ---------- static drawing ----------
     def draw_static(self):
         c = self.c
-        # grid
-        for x in range(0, self.W + 1, 32):
-            c.create_line(x, 0, x, self.H, fill=GRID, width=1, tags=('grid',))
-        for y in range(0, self.H + 1, 32):
-            c.create_line(0, y, self.W, y, fill=GRID, width=1, tags=('grid',))
+        # grid（亮白主题下与背景同色，完全不画，减少 canvas item 与重绘开销）
+        if GRID != BG:
+            for x in range(0, self.W + 1, 32):
+                c.create_line(x, 0, x, self.H, fill=GRID, width=1, tags=('grid',))
+            for y in range(0, self.H + 1, 32):
+                c.create_line(0, y, self.W, y, fill=GRID, width=1, tags=('grid',))
         # header：48px 均分 8pt 网格，单行同基线
         c.create_rectangle(0, 0, self.W, 48, fill=HEAD_BG, outline='', tags=('head',))
         c.create_line(0, 48, self.W, 48, fill=HEAD_LINE, width=1, tags=('head',))
         self.text(20, 14, 'OK3576-C', self.f_ui(16, 'bold'), CYAN)
         self.text(136, 14, 'Author: I77', self.f_ui(16, 'bold'), MUTED)
-        self.h_ha = self.text(490, 17, '● HA', self.f_ui(11), SLATE, anchor='e')
-        self.h_matter = self.text(590, 17, '● MATTER', self.f_ui(11), SLATE, anchor='e')
+        # 服务状态用图形表达（无状态文字）：实心=在线，空心圆环=离线，闪烁黑点=准备中
+        # 与 LOAD/WLAN 同一垂直中线（anchor=e / w 以 y=17 居中）
+        self.h_ha_dot = c.create_oval(452, 12, 464, 24, fill='', outline=SLATE, width=2)
+        self.text(471, 17, 'HA', self.f_ui(11), MUTED, anchor='w')
+        self.h_m_dot = c.create_oval(513, 12, 525, 24, fill='', outline=SLATE, width=2)
+        self.text(532, 17, 'MATTER', self.f_ui(11), MUTED, anchor='w')
         self.h_res = self.text(836, 17, 'LOAD --  ·  CPU --%  ·  GPU --%', self.f_ui(11), MUTED, anchor='e')
         self.h_wifi = self.text(1004, 17, 'WLAN --', self.f_ui(11), MUTED, anchor='e')
 
@@ -778,7 +807,8 @@ class Dashboard:
         self.t_loc = self.text(632, 72, '', self.f_cjk(13), MUTED, anchor='ne')
         self.t_wea = self.text(632, 92, '--°C', self.f_cjk(22, 'bold'), FG, anchor='ne')
 
-        # lock hero card
+        # lock hero card（单独归入 lockpage 标签，非详情页隐藏，避免 Tk 重绘被遮挡的大面积矢量元素）
+        _lp_before = set(c.find_all())
         self.card(self.LOCK_BOX, 'DOOR LOCK  //  MATTER', tag='lock_card')
         x0, y0, x1, y1 = self.LOCK_BOX
         # gauge
@@ -824,6 +854,11 @@ class Dashboard:
         self.l_err = self.text(rx, 438, '', self.f_cjk(10), RED)
         # scan line inside lock card
         self.scan = c.create_line(x0 + 4, y0 + 6, x1 - 4, y0 + 6, fill=DARK_3, width=1)
+
+        # 把锁详情页的所有静态元素归组，非 lock 页整组隐藏
+        for _it in c.find_all():
+            if _it not in _lp_before:
+                c.addtag_withtag('lockpage', _it)
 
         # telemetry card：统一 20px 内边距，36px 行距
         self.card(self.TELEM_BOX, 'SYSTEM TELEMETRY')
@@ -948,12 +983,14 @@ class Dashboard:
                 self._cam_active = False
                 threading.Thread(target=stop_cam_preview, daemon=True).start()
             if page == 'cam':
+                self.c.itemconfigure('lockpage', state='hidden')
                 self.c.itemconfigure('ov', state='hidden')
                 self.c.itemconfigure('camui', state='normal')
                 self.c.tag_raise('camui')
                 self._cam_active = True
                 threading.Thread(target=start_cam_preview, daemon=True).start()
             elif page == 'overview':
+                self.c.itemconfigure('lockpage', state='hidden')
                 self.c.itemconfigure('camui', state='hidden')
                 self.c.itemconfigure('ov', state='normal')
                 self.c.tag_raise('ov')
@@ -961,6 +998,7 @@ class Dashboard:
             else:
                 self.c.itemconfigure('camui', state='hidden')
                 self.c.itemconfigure('ov', state='hidden')
+                self.c.itemconfigure('lockpage', state='normal')
                 try:
                     self.c.delete('ripple')
                 except Exception:
@@ -1484,9 +1522,38 @@ class Dashboard:
             self.c.itemconfigure(self.h_res, text=res_txt, fill=(RED if hot else MUTED))
         except Exception:
             pass
-        c.itemconfigure(self.h_ha, text='● HA' if ha else '● HA 离线', fill=GREEN if ha else RED)
-        c.itemconfigure(self.h_matter, text='● MATTER' if mat else '● MATTER 离线', fill=GREEN if mat else RED)
+        now = time.time()
+        if ha:
+            self._ever_ha = True
+        if mat:
+            self._ever_mat = True
+        self._ha_state = 'on' if ha else ('prep' if (not self._ever_ha and now - BOOT_TS < 90) else 'off')
+        self._mat_state = 'on' if mat else ('prep' if (not self._ever_mat and now - BOOT_TS < 90) else 'off')
+        self._apply_status_dots()
         c.itemconfigure(self.h_wifi, text='WLAN ' + (ip if ip else 'LINK'), fill=(MUTED if ip else SLATE))
+
+    def _dot_style(self, st):
+        if st == 'on':
+            return GREEN, GREEN, 0
+        if st == 'prep':
+            if self._blink_on:
+                return FG, FG, 1
+            return '', '', 0
+        return '', SLATE, 2
+
+    def _apply_status_dots(self):
+        try:
+            for dot, st in ((self.h_ha_dot, getattr(self, '_ha_state', 'prep')),
+                            (self.h_m_dot, getattr(self, '_mat_state', 'prep'))):
+                f, o, w = self._dot_style(st)
+                self.c.itemconfigure(dot, fill=f, outline=o, width=w)
+        except Exception:
+            pass
+
+    def _blink_tick(self):
+        self._blink_on = not self._blink_on
+        self._apply_status_dots()
+        self.root.after(500, self._blink_tick)
 
     def state_style(self):
         st = state['lock']
@@ -1701,17 +1768,32 @@ GHOST_Y = 12   # 顶部边缘鬼触过滤带（像素）
 def touch_reader_loop():
     import select
     import struct as _st
-    try:
-        fd = os.open(TOUCH_DEV, os.O_RDONLY | os.O_NONBLOCK)
-    except Exception:
-        return
+    fd = -1
+    while True:
+        try:
+            fd = os.open(TOUCH_DEV, os.O_RDONLY | os.O_NONBLOCK)
+            break
+        except Exception:
+            time.sleep(1.0)
     slots = {}
     stable = {}   # slot -> (x, y, 首次静止时间)：清理长期不释放的黏滞鬼触
     ghost_pts = []  # 已判定为鬼点的坐标（近期），禁止作为新手势起点
     cur = 0
     active = None
-    btn_touch_1 = False  # 本帧是否出现 BTN_TOUCH=1（ft5x06 仅鬼触帧带此信号）
     buf = b''
+    pending = bytearray()  # 跨 read 保留的半帧，避免唤醒落在帧中间时丢事件
+    last_xy = {'x': None, 'y': None}  # 内核会过滤重复坐标事件，新触点沿用最后坐标
+    # 启动时从内核读取当前 ABS_X/ABS_Y，作为首次触摸的坐标兜底
+    try:
+        import fcntl
+        for _code, _key in ((0, 'x'), (1, 'y')):
+            _buf = bytearray(24)
+            fcntl.ioctl(fd, 0x80184540 | _code, _buf, True)
+            _val = _st.unpack_from('i', bytes(_buf), 0)[0]
+            if 0 <= _val <= 4096:
+                last_xy[_key] = _val
+    except Exception:
+        pass
     start_ts = time.time()
     # 实时触摸/事件流：OK3576_TOUCH_STREAM=1 时把每帧真实触点与手势落盘
     raw_stream = os.environ.get('OK3576_TOUCH_STREAM') == '1'
@@ -1785,27 +1867,30 @@ def touch_reader_loop():
                 time.sleep(0.1)
                 continue
             raw = b''.join(chunks)
-            # 按事件自带时间戳丢弃 0.5s 前的旧事件，只保留最近完整帧
+            # 按事件自带时间戳丢弃 0.5s 前的旧事件；保留跨 read 的半帧，凑齐 SYN_REPORT 才成帧
             now_ev = time.time()
             frames = []
-            frame = []
             for k in range(len(raw) // 24):
                 tv_sec, tv_usec, _ty, _co, _va = _st.unpack_from('llHHi', raw, k * 24)
                 if now_ev - (tv_sec + tv_usec / 1e6) > 0.5:
-                    frame = []
+                    pending.clear()
                     continue
-                frame.append(raw[k * 24:(k + 1) * 24])
+                pending.extend(raw[k * 24:(k + 1) * 24])
                 if _ty == 0:
-                    frames.append(frame)
-                    frame = []
-            buf = b''.join(b''.join(f) for f in frames[-16:])
+                    frames.append(bytes(pending))
+                    pending.clear()
+                elif len(pending) > 24 * 64:
+                    pending.clear()
+            buf = b''.join(frames[-16:])
         except Exception:
             buf = b''
+            pending.clear()
             time.sleep(0.2)
             continue
         # 开机 3s 内忽略触摸驱动残留/鬼触，避免误入 CAM1 详情页
         if time.time() - start_ts < 3.0:
             buf = b''
+            pending.clear()
             active = None
             slots.clear()
             stable.clear()
@@ -1827,34 +1912,36 @@ def touch_reader_loop():
                     s['id'] = va
                     if va < 0:
                         stable.pop(cur, None)
+                    else:
+                        # 新触点若内核过滤了重复坐标事件，沿用最后已知坐标
+                        if 'x' not in s and last_xy['x'] is not None:
+                            s['x'] = last_xy['x']
+                        if 'y' not in s and last_xy['y'] is not None:
+                            s['y'] = last_xy['y']
                 elif co == 0x35 or co == 0:
                     s['x'] = va
+                    last_xy['x'] = va
                 elif co == 0x36 or co == 1:
                     s['y'] = va
-            elif ty == 1:  # EV_KEY: BTN_TOUCH
+                    last_xy['y'] = va
+            elif ty == 1:  # EV_KEY: BTN_TOUCH=0 抬手信号（=1 也可能出现在真实帧，不能用来判鬼触）
                 if co == 330 and va == 0:
                     slots.clear()
                     stable.clear()
-                    btn_touch_1 = False
                     finish(time.time())
-                elif co == 330 and va == 1:
-                    btn_touch_1 = True
             elif ty == 0:  # SYN_REPORT
                 now = time.time()
-                if btn_touch_1:
-                    # ft5x06 实测：BTN_TOUCH=1 只出现在驱动插入的鬼触帧，整帧丢弃
-                    for s in slots.values():
-                        if 'x' in s and 'y' in s:
-                            ghost_pts.append((s['x'], s['y'], now))
-                    slots.clear()
-                    stable.clear()
-                    btn_touch_1 = False
-                    continue
                 ghost_pts = [(gx, gy, gt) for (gx, gy, gt) in ghost_pts if now - gt < 120]
                 real = []
                 stuck = False
                 for sid, s in list(slots.items()):
-                    if s.get('id', -1) < 0 or 'x' not in s or 'y' not in s or s['y'] < GHOST_Y:
+                    if s.get('id', -1) < 0:
+                        continue
+                    if 'x' not in s and last_xy['x'] is not None:
+                        s['x'] = last_xy['x']
+                    if 'y' not in s and last_xy['y'] is not None:
+                        s['y'] = last_xy['y']
+                    if 'x' not in s or 'y' not in s or s['y'] < GHOST_Y:
                         continue
                     p = (s['x'], s['y'])
                     prev = stable.get(sid)
@@ -1879,7 +1966,7 @@ def touch_reader_loop():
                     if clean:
                         clean.sort(key=lambda p: -p[1])
                         gx, gy = clean[0]
-                        active = {'x0': gx, 'y0': gy, 'x': gx, 'y': gy, 't0': now, 'miss': 0}
+                        active = {'x0': gx, 'y0': gy, 'x': gx, 'y': gy, 't0': now, 't': now, 'miss': 0}
                         state['touch_stream'].append(('point', gx, gy, round(now, 3)))
                         if raw_stream:
                             stream_log('%s point %d,%d\n' % (time.strftime('%H:%M:%S'), gx, gy))
@@ -1887,9 +1974,13 @@ def touch_reader_loop():
                     cands = clean or real
                     cands.sort(key=lambda p: (p[0] - active['x']) ** 2 + (p[1] - active['y']) ** 2)
                     gx, gy = cands[0]
-                    if (gx - active['x']) ** 2 + (gy - active['y']) ** 2 <= 45 ** 2:
+                    # 时间自适应跳变阈值：允许快速滑动（≤3000px/s），拒绝瞬时鬼点跳跃
+                    _dtm = max(0.016, now - active.get('t', now))
+                    _lim = max(45, min(160, int(3000 * _dtm)))
+                    if (gx - active['x']) ** 2 + (gy - active['y']) ** 2 <= _lim ** 2:
                         active['x'] = gx
                         active['y'] = gy
+                        active['t'] = now
                         active['miss'] = 0
                         state['touch_stream'].append(('point', gx, gy, round(now, 3)))
                         if raw_stream:
