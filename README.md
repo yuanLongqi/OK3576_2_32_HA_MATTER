@@ -23,7 +23,7 @@ Author: I77
 
 | 目录 | 内容 |
 |---|---|
-| `firmware/` | **实机验证过的测试固件镜像**：`ok3576_boot_p3_i77_test.img`（64 MiB，I77 开机 Logo）+ 出厂原版 `ok3576_boot_p3_factory.img` + **ESP32-S3 Matter 门锁固件 `door_lock_esp32s3.bin`（1.6 MiB）** + Logo + 校验清单 |
+| `firmware/` | **实机验证过的测试固件镜像**：`ok3576_boot_p3_i77_test.img`（64 MiB，I77 开机 Logo）+ 出厂原版 `ok3576_boot_p3_factory.img` + **ESP32-S3 Matter 门锁固件 `door_lock_esp32s3.bin`（1.6 MiB）** + **HUD 应用层固件包 `ok3576_hud_i77_v1.2.0.tar.gz`**（含已编译 ARM64 `cam_display`、`gui.py`、`install_hud.sh`、`camera-iq-fix.sh`）+ Logo + 校验清单 |
 | `src/ha-matter-server/` | **Home Assistant Matter Server 8.1.2 完整源码**（python-matter-server，Apache-2.0） |
 | `src/ha-core-2026.12.3-src.tar.gz` | **Home Assistant Core 2026.12.3 完整源码包**（35 MiB / 31337 文件，Apache-2.0；与板端 `/userdata/ha-rootfs/usr/src/homeassistant` 同版本 tag `88cf139e`） |
 | `src/ha-matter-server-8.1.2-src.tar.gz` | **python-matter-server 8.1.2 完整源码包**（237 KiB / 151 文件，Apache-2.0；同时保留 `src/ha-matter-server/` 便于 pip 直接安装） |
@@ -33,7 +33,7 @@ Author: I77
 | `deploy/` | 一键安装 `install.sh`、回滚 `rollback.sh`、卸载 `uninstall.sh`、systemd 单元、启动脚本、HA 自动化、Docker 兼容配置、FIT Logo 补丁工具 |
 | `tools/` | PC 端 SSH/串口/诊断/抓屏辅助脚本（均通过环境变量配置，无硬编码地址） |
 | `tests/` | 板端自检 `smoke_test.sh`、固件 FIT/RSCE 校验 `verify_image.py` |
-| `demos/` | **5 段已脱敏实机验收视频**（仅 MP4，无截图） |
+| `demos/` | **7 段已脱敏实机验收视频**（仅 MP4，无截图；含亮白墨水屏全链路验收、HUD 与 HA 安全页双向联动） |
 | `docs/` | 新手手动部署、AI 协助部署、固件烧录与回滚、排障手册、验收清单、架构说明 |
 
 ## 2. 硬件与软件基线
@@ -63,7 +63,13 @@ cd /userdata/ok3576-sdk && bash deploy/install.sh
 # 方式 B：PC 端 SSH 执行（Debian/Ubuntu PC；RHEL 系同样用 ssh/scp）
 BOARD_HOST=<BOARD_IP> BOARD_USER=root python3 tools/board_ssh.py \
   "cd /userdata/ok3576-sdk && bash deploy/install.sh"
+
+# 方式 C：仅更新应用层 HUD 与相机 IQ（使用预编译固件包，免编译）
+scp firmware/ok3576_hud_i77_v1.2.0.tar.gz root@<BOARD_IP>:/tmp/
+ssh root@<BOARD_IP> "mkdir -p /tmp/ok3576_hud && tar -xzf /tmp/ok3576_hud_i77_v1.2.0.tar.gz -C /tmp/ok3576_hud && cd /tmp/ok3576_hud && ./install_hud.sh"
 ```
+
+> 方式 C 与全量部署可二选一，详见 `firmware/README.md`：`install_hud.sh` 自动备份旧文件、校验 SHA256、停 `ha-gui` 并清理预览进程后替换文件，调用 `camera-iq-fix.sh` 修正 OV13855 白平衡，完成后重启 `ha-gui.service`。
 
 > ⚠️ **风险提醒**：`install.sh` 会写入 `/usr/local/bin`、`/etc/systemd/system` 并重启服务；执行前自动备份到 `/userdata/ok3576-sdk-backup/<时间戳>/`，回滚见 `deploy/rollback.sh`。
 > 烧录 p3 分区属于不可逆操作，务必先读 `docs/04_固件烧录与回滚.md`。
