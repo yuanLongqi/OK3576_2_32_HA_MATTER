@@ -55,6 +55,21 @@ systemctl restart matter-server.service
 
 实测：RGB 从 `[55,143,84]` → `[87.7,95.2,95.5]`（2 秒内收敛），`cam_display` 保持 28.9~30fps；编译命令 `gcc -O3 -o /userdata/ha-gui/cam_display src/hud/cam_display.c -lX11 -lXext`，原二进制备份为 `cam_display.bak_wb_<时间戳>`。
 
+## 3d. 触摸线程实时事件流 + Mali-G52 GPU 绘制验证（2026-12-30）
+
+**触摸线程实时流**：`touch_reader_loop` 独立线程直读 `/dev/input/event5`，除手势队列 `state['touches']` 外新增：
+- `state['touch_stream']`（deque maxlen=200）：逐帧真实触点坐标与手势；
+- `state['touch_rate']`：每秒原始事件速率；
+- `OK3576_TOUCH_STREAM=1`（已在 `ha-gui.service` 配置）时实时落盘 `/tmp/gui_touch_stream.log`；业务事件继续由 `add_event()` 写 `/tmp/gui_events.log`。
+
+同时修复 `slots` 跨帧累积与 `active` 超时，并加开机 3s 宽限期；`drain_touches` 从 60ms 降到 20ms。
+
+⚠️ ft5x06 硬件鬼触复发时（87 中断/s、~350 事件/s 残缺帧）软件无法复位，需 `reboot` 复位芯片（中断归 `0/2s` 后四方向滑动实测全部生效）。
+
+**GPU 绘制验证**：Xorg 已启用 glamor on Mali-G52（`/var/log/Xorg.0.log`），`LD_PRELOAD=/lib/aarch64-linux-gnu/libmali-hook.so` 下 `eglinfo -B` 为 `OpenGL ES 3.2 / Mali-G52`；`glxinfo` 显示 llvmpipe 仅因 shell 未加载 Mali hook。
+- `tools/gpu_probe.c`：EGL X11 + GLES3 绘制 1024×600，`180 帧 / 3.360s / 53.6 FPS`；
+- `src/hud/cam_display_gpu.c`：EGL/GLES2 着色器版摄像头预览，接口与 `cam_display.c` 一致，实测 `28.8fps`、CPU 6.6%（原 CPU 版 9.0%）；白平衡着色器尚需校准（当前偏紫），**未替换默认 `cam_display`**。
+
 ## 4. 回滚
 
 ```bash

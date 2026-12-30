@@ -67,6 +67,7 @@ state = {
     'lock_ip': '', 'lock_ping': None, 'ping_fail': 0,
     'lock_raw': None, 'lock_raw_ts': 0.0,
     'touches': deque(),
+    'touch_stream': deque(maxlen=200), 'touch_rate': 0,
     'cam_ok': False, 'cam_frame': None, 'cam_frames': 0, 'cam_err': '',
 }
 nodes = {}
@@ -1585,6 +1586,10 @@ def touch_reader_loop():
     active = None
     buf = b''
     start_ts = time.time()
+    # 实时触摸/事件流：OK3576_TOUCH_STREAM=1 时把每帧真实触点与手势落盘
+    raw_stream = os.environ.get('OK3576_TOUCH_STREAM') == '1'
+    rate_n = 0
+    rate_t = time.time()
     while True:
         try:
             r, _, _ = select.select([fd], [], [], 1.0)
@@ -1605,6 +1610,11 @@ def touch_reader_loop():
             slots.clear()
             continue
         n = len(buf) // 24
+        rate_n += n
+        if time.time() - rate_t >= 1.0:
+            state['touch_rate'] = round(rate_n / (time.time() - rate_t), 1)
+            rate_n = 0
+            rate_t = time.time()
         for k in range(n):
             _, _, ty, co, va = _st.unpack_from('llHHi', buf, k * 24)
             if ty == 3:  # EV_ABS
@@ -1629,6 +1639,13 @@ def touch_reader_loop():
                 if real:
                     real.sort(key=lambda p: -p[1])
                     gx, gy = real[0]
+                    state['touch_stream'].append(('point', gx, gy, round(now, 3)))
+                    if raw_stream:
+                        try:
+                            with open('/tmp/gui_touch_stream.log', 'a') as f:
+                                f.write('%s point %d,%d\n' % (time.strftime('%H:%M:%S'), gx, gy))
+                        except Exception:
+                            pass
                     if active is None:
                         active = {'x0': gx, 'y0': gy, 'x': gx, 'y': gy, 't0': now}
                     else:
@@ -1650,6 +1667,13 @@ def touch_reader_loop():
                         gesture = ('tap', int(active['x0']), int(active['y0']))
                     if gesture is not None:
                         state['touches'].append(gesture)
+                        state['touch_stream'].append(('gesture', gesture, round(now, 3)))
+                        if raw_stream:
+                            try:
+                                with open('/tmp/gui_touch_stream.log', 'a') as f:
+                                    f.write('%s %s %s\n' % (time.strftime('%H:%M:%S'), gesture[0], gesture[1] if len(gesture) > 1 else ''))
+                            except Exception:
+                                pass
                     active = None
         buf = buf[n * 24:]
 
