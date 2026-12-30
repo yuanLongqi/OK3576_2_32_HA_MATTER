@@ -1235,13 +1235,13 @@ class Dashboard:
         hit = self.hit_test(ev.x, ev.y)
         if not hit:
             return
+        kind = hit[4]
         # 仅命中热区才写日志，避免鬼触 NONE 高频 open/write 阻塞主线程
         try:
             with open('/tmp/gui_touch.log', 'a') as f:
                 f.write('%s press %d,%d %s\n' % (time.strftime('%H:%M:%S'), ev.x, ev.y, kind))
         except Exception:
             pass
-        kind = hit[4]
         if kind not in ('device', 'back', 'prev', 'next', 'toplist'):
             self.ripple(ev.x, ev.y)
         if kind in ('device', 'back', 'prev', 'next', 'toplist'):
@@ -1648,6 +1648,8 @@ def touch_reader_loop():
     except Exception:
         return
     slots = {}
+    stable = {}   # slot -> (x, y, 首次静止时间)：识别不释放的黏滞鬼触
+    ghost_pts = []  # 已确认的鬼点坐标（近期），不允许作为手势起点
     cur = 0
     active = None
     buf = b''
@@ -1674,6 +1676,8 @@ def touch_reader_loop():
             buf = b''
             active = None
             slots.clear()
+            stable.clear()
+            ghost_pts.clear()
             continue
         n = len(buf) // 24
         rate_n += n
@@ -1689,35 +1693,78 @@ def touch_reader_loop():
                     cur = va
                 elif co == 0x39:
                     s['id'] = va
+                    if va < 0:
+                        stable.pop(cur, None)
                 elif co == 0x35 or co == 0:
                     s['x'] = va
                 elif co == 0x36 or co == 1:
                     s['y'] = va
+            elif ty == 1:  # EV_KEY: BTN_TOUCH=0 是驱动明确抬手信号
+                if co == 330 and va == 0:
+                    slots.clear()
+                    stable.clear()
             elif ty == 0:  # SYN_REPORT
-                real = []
-                for s in slots.values():
-                    if s.get('id', -1) >= 0 and 'x' in s and 'y' in s and s['y'] >= GHOST_Y:
-                        real.append((s['x'], s['y']))
                 now = time.time()
+                ghost_pts = [(gx, gy, gt) for (gx, gy, gt) in ghost_pts if now - gt < 120]
+                real = []
+                stuck = False
+                for sid, s in list(slots.items()):
+                    if s.get('id', -1) < 0 or 'x' not in s or 'y' not in s or s['y'] < GHOST_Y:
+                        continue
+                    p = (s['x'], s['y'])
+                    prev = stable.get(sid)
+                    if prev is None or prev[0] != p[0] or prev[1] != p[1]:
+                        stable[sid] = (p[0], p[1], now)
+                    elif now - prev[2] > 1.0:
+                        # 同一坐标静止超过 1s 且不释放 = 黏滞鬼触，清掉且不产生手势
+                        slots.pop(sid, None)
+                        stable.pop(sid, None)
+                        ghost_pts.append((p[0], p[1], now))
+                        stuck = True
+                        continue
+                    real.append(p)
                 # 持续按下/鬼触卡住时强制超时释放，避免后续真触点被并入同一手势
                 if active is not None and now - active['t0'] > 2.5:
                     active = None
+                if stuck:
+                    active = None
+                valid = False
                 if real:
-                    real.sort(key=lambda p: -p[1])
-                    gx, gy = real[0]
-                    state['touch_stream'].append(('point', gx, gy, round(now, 3)))
-                    if raw_stream:
-                        try:
-                            with open('/tmp/gui_touch_stream.log', 'a') as f:
-                                f.write('%s point %d,%d\n' % (time.strftime('%H:%M:%S'), gx, gy))
-                        except Exception:
-                            pass
+                    # 过滤近期已确认的鬼点坐标（24px 邻域）
+                    clean = [p for p in real
+                             if not any((p[0] - gp[0]) ** 2 + (p[1] - gp[1]) ** 2 <= 24 ** 2
+                                        for gp in ghost_pts)]
                     if active is None:
-                        active = {'x0': gx, 'y0': gy, 'x': gx, 'y': gy, 't0': now}
+                        if clean:
+                            clean.sort(key=lambda p: -p[1])
+                            gx, gy = clean[0]
+                            active = {'x0': gx, 'y0': gy, 'x': gx, 'y': gy, 't0': now}
+                            valid = True
+                        else:
+                            # 全部落在鬼点坐标上：记住它，不建立手势
+                            for p in real:
+                                ghost_pts.append((p[0], p[1], now))
+                            active = None
                     else:
-                        active['x'] = gx
-                        active['y'] = gy
-                elif active is not None:
+                        # 轨迹跟随：选与上一有效点最近的候选，100px 以外视为鬼点跳变
+                        cands = clean or real
+                        cands.sort(key=lambda p: (p[0] - active['x']) ** 2 + (p[1] - active['y']) ** 2)
+                        gx, gy = cands[0]
+                        if (gx - active['x']) ** 2 + (gy - active['y']) ** 2 <= 100 ** 2:
+                            active['x'] = gx
+                            active['y'] = gy
+                            valid = True
+                        else:
+                            ghost_pts.append((gx, gy, now))
+                    if valid:
+                        state['touch_stream'].append(('point', gx, gy, round(now, 3)))
+                        if raw_stream:
+                            try:
+                                with open('/tmp/gui_touch_stream.log', 'a') as f:
+                                    f.write('%s point %d,%d\n' % (time.strftime('%H:%M:%S'), gx, gy))
+                            except Exception:
+                                pass
+                if not real and active is not None:
                     dx = active['x'] - active['x0']
                     dy = active['y'] - active['y0']
                     dt = now - active['t0']
