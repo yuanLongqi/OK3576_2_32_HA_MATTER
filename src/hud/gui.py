@@ -314,7 +314,9 @@ def lock_devices():
 # ---- camera: OV13855 on CAM1, display only (no capture/storage) ----
 # RKISP 输出宽高须 64 对齐（否则驱动报 not support / 3A stats invalid）：
 # 1600x896 = 64*25 x 64*14，接近 16:9 且为窗口 584x328 的超采样源。
-CAM_SRC_W, CAM_SRC_H = 1600, 896
+# 取流 1024x576（64 对齐，1.75x 超采样）：相比 1600x896 全链路带宽 -47%，
+# Xorg Xv 上传 / FIFO / v4l2 写入同比下降；584x328 窗口画质基本无差。
+CAM_SRC_W, CAM_SRC_H = 1024, 576
 CAM_DW, CAM_DH = 496, 278
 CAM_FIFO = '/tmp/cam_live.fifo'
 PPM_HDR_LEN = len(b'P6\n%d %d\n255\n' % (CAM_DW, CAM_DH))
@@ -1871,7 +1873,7 @@ class Dashboard:
                 processed += 1
         except Exception:
             pass
-        self.root.after(10, self.drain_touches)
+        self.root.after(25, self.drain_touches)
 
     def tick_ui(self):
         try:

@@ -13,6 +13,8 @@
 #include <X11/extensions/XShm.h>
 #include <X11/extensions/shape.h>
 #include <X11/extensions/Xvlib.h>
+#include <EGL/egl.h>
+#include <GLES2/gl2.h>
 #include <rga/rga.h>
 #include <rga/im2d.h>
 
@@ -84,6 +86,32 @@ static void cpu_blit(int w, int h, int sw, int sh, int bpl,
     }
 }
 
+/* ---- EGL/GLES2 直渲路径（mode 3）：帧数据作为 GPU 纹理，
+       缩放 + YUV→RGB + 暗部抬升全部在 Mali shader 内完成，
+       Xorg 每帧只做窗口翻转，彻底绕开 glamor/Xv 的逐帧处理 ---- */
+static const char *EGL_VS =
+    "attribute vec2 aPos;\n"
+    "varying vec2 vUV;\n"
+    "void main(){ vUV = vec2((aPos.x + 1.0) * 0.5, 1.0 - (aPos.y + 1.0) * 0.5);"
+    " gl_Position = vec4(aPos, 0.0, 1.0); }\n";
+static const char *EGL_FS =
+    "precision mediump float;\n"
+    "uniform sampler2D texY;\n"
+    "uniform sampler2D texUV;\n"
+    "varying vec2 vUV;\n"
+    "float cl1(float v){ return clamp(v, 0.0, 255.0); }\n"
+    "void main(){\n"
+    "  float y = texture2D(texY, vUV).r * 255.0;\n"
+    "  float u = texture2D(texUV, vUV).r * 255.0 - 128.0;\n"
+    "  float v = texture2D(texUV, vUV).a * 255.0 - 128.0;\n"
+    "  float t = clamp(y - 16.0, 0.0, 219.0);\n"
+    "  float lum = (t < 48.0) ? (t * 1.5) : (72.0 + (t - 48.0) * (147.0 / 171.0)) + 16.0;\n"
+    "  float r = cl1(lum + (359.0 * v / 256.0) * (235.0 / 256.0));\n"
+    "  float g = cl1(lum - ((88.0 * u + 183.0 * v) / 256.0) * (235.0 / 256.0) - 3.0);\n"
+    "  float b = cl1(lum + (454.0 * u / 256.0) * (235.0 / 256.0));\n"
+    "  gl_FragColor = vec4(r / 255.0, g / 255.0, b / 255.0, 1.0);\n"
+    "}\n";
+
 /* 探测可用的 Xv NV12 端口（glamor textured video）。成功返回 port，失败返回 -1。 */
 static int xv_probe(Display *d) {
     unsigned ver, rev, reqb, evb, errb;
@@ -127,9 +155,11 @@ int main(int argc, char **argv) {
     Visual *vis = DefaultVisual(d, DefaultScreen(d));
     int dep = DefaultDepth(d, DefaultScreen(d));
     Window win = XCreateSimpleWindow(d, root, x, y, w, h, 0, 0, 0);
-    /* XShape 圆角裁切：与 HUD 取景框 chamfer(...,14) 贴合 */
+    /* XShape 圆角裁切：与 HUD 取景框 chamfer(...,14) 贴合
+       OK3576_CAM_NO_SHAPE=1 跳过（性能诊断用） */
+    int no_shape = atoi(getenv("OK3576_CAM_NO_SHAPE") ? getenv("OK3576_CAM_NO_SHAPE") : "0");
     int sev = 0, serr = 0;
-    if (XShapeQueryExtension(d, &sev, &serr)) {
+    if (!no_shape && XShapeQueryExtension(d, &sev, &serr)) {
         const int r = 14;
         static const int inset14[14] = {14,9,7,5,4,3,3,2,1,1,1,0,0,0};
         XRectangle *rects = malloc(sizeof(XRectangle) * (size_t)h);
@@ -162,12 +192,99 @@ int main(int argc, char **argv) {
     XShmSegmentInfo shm; memset(&shm, 0, sizeof(shm));
     shm.shmid = -1;
 
-    /* ---- 路径 1：Xv NV12（GPU） ---- */
-    int mode = 0; /* 0=cpu 1=xv 2=rga */
+    /* ---- 路径选择：默认 EGL(GPU 直渲)->Xv->RGA->CPU 自动降级；
+       OK3576_CAM_NO_EGL=1 跳过 EGL；OK3576_CAM_NO_XV=1 跳过 Xv（诊断用） ---- */
+    int mode = 0; /* 0=cpu 1=xv 2=rga 3=egl */
     XvPortID xvport = 0;
     XvImage *xvimg = NULL;
     XShmSegmentInfo xvshm; memset(&xvshm, 0, sizeof(xvshm));
-    int xvp = xv_probe(d);
+    int no_egl = atoi(getenv("OK3576_CAM_NO_EGL") ? getenv("OK3576_CAM_NO_EGL") : "0");
+    int no_xv = atoi(getenv("OK3576_CAM_NO_XV") ? getenv("OK3576_CAM_NO_XV") : "0");
+
+    /* ---- 路径 1（首选）：EGL/GLES2 直渲 ---- */
+    EGLDisplay edpy = EGL_NO_DISPLAY;
+    EGLContext ectx = EGL_NO_CONTEXT;
+    EGLSurface esurf = EGL_NO_SURFACE;
+    GLuint texY = 0, texUV = 0, prog = 0, vbo = 0;
+    if (!no_egl) {
+        edpy = eglGetDisplay((EGLNativeDisplayType)d);
+        if (edpy != EGL_NO_DISPLAY && eglInitialize(edpy, NULL, NULL)) {
+            EGLint cfg_attr[] = {
+                EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+                EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+                EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
+                EGL_DEPTH_SIZE, 0, EGL_STENCIL_SIZE, 0,
+                EGL_NONE };
+            EGLConfig cfg = NULL; EGLint ncfg = 0;
+            if (eglChooseConfig(edpy, cfg_attr, &cfg, 1, &ncfg) && ncfg > 0) {
+                esurf = eglCreateWindowSurface(edpy, cfg, (EGLNativeWindowType)win, NULL);
+                EGLint ctx_attr[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
+                ectx = eglCreateContext(edpy, cfg, EGL_NO_CONTEXT, ctx_attr);
+                if (esurf != EGL_NO_SURFACE && ectx != EGL_NO_CONTEXT &&
+                    eglMakeCurrent(edpy, esurf, esurf, ectx)) {
+                    prog = glCreateProgram();
+                    GLuint vs = glCreateShader(GL_VERTEX_SHADER);
+                    GLuint fs = glCreateShader(GL_FRAGMENT_SHADER);
+                    glShaderSource(vs, 1, &EGL_VS, NULL);
+                    glShaderSource(fs, 1, &EGL_FS, NULL);
+                    glCompileShader(vs); glCompileShader(fs);
+                    glAttachShader(prog, vs); glAttachShader(prog, fs);
+                    glLinkProgram(prog);
+                    GLint oklink = 0;
+                    glGetProgramiv(prog, GL_LINK_STATUS, &oklink);
+                    if (oklink) {
+                        glUseProgram(prog);
+                        glGenTextures(1, &texY);
+                        glGenTextures(1, &texUV);
+                        glActiveTexture(GL_TEXTURE0);
+                        glBindTexture(GL_TEXTURE_2D, texY);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, sw, sh, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, NULL);
+                        glActiveTexture(GL_TEXTURE1);
+                        glBindTexture(GL_TEXTURE_2D, texUV);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE_ALPHA, sw / 2, sh / 2, 0, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, NULL);
+                        glUniform1i(glGetUniformLocation(prog, "texY"), 0);
+                        glUniform1i(glGetUniformLocation(prog, "texUV"), 1);
+                        static const GLfloat quad[] = { -1.f, -1.f, 1.f, -1.f, -1.f, 1.f, 1.f, 1.f };
+                        glGenBuffers(1, &vbo);
+                        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+                        glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
+                        GLint apos = glGetAttribLocation(prog, "aPos");
+                        glEnableVertexAttribArray(apos);
+                        glVertexAttribPointer(apos, 2, GL_FLOAT, GL_FALSE, 0, 0);
+                        glViewport(0, 0, w, h);
+                        eglSwapInterval(edpy, 1);
+                        mode = 3;
+                        fprintf(stderr, "egl: Mali GLES2 direct render NV12(%dx%d) -> %dx%d\n", sw, sh, w, h);
+                    } else {
+                        fprintf(stderr, "egl: program link failed, fallback\n");
+                    }
+                } else {
+                    fprintf(stderr, "egl: surface/context/make-current failed (0x%x), fallback\n", eglGetError());
+                }
+            } else {
+                fprintf(stderr, "egl: no config, fallback\n");
+            }
+            if (mode != 3) {
+                if (ectx != EGL_NO_CONTEXT) eglDestroyContext(edpy, ectx);
+                if (esurf != EGL_NO_SURFACE) eglDestroySurface(edpy, esurf);
+                ectx = EGL_NO_CONTEXT; esurf = EGL_NO_SURFACE;
+                eglMakeCurrent(EGL_NO_DISPLAY, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            }
+        } else {
+            fprintf(stderr, "egl: initialize failed, fallback\n");
+        }
+    }
+
+    /* ---- 路径 2：Xv(GPU 合成)——仅 EGL 未启用时 ---- */
+    int xvp = (mode == 0 && !no_xv) ? xv_probe(d) : -1;
     fprintf(stderr, "xv: probe port=%d\n", xvp);
     if (xvp >= 0) {
         xvport = (XvPortID)xvp;
@@ -196,7 +313,7 @@ int main(int argc, char **argv) {
     im_rect prect; memset(&prect, 0, sizeof(prect));
     memset(&rpat, 0, sizeof(rpat));
     int rga_fail = 0;
-    if (mode == 0) {
+    if (mode == 0 && !img) {
         img = XShmCreateImage(d, vis, dep, ZPixmap, NULL, &shm, w, h);
         if (img) {
             shm.shmid = shmget(IPC_PRIVATE, (size_t)img->bytes_per_line * h, IPC_CREAT | 0600);
@@ -226,6 +343,9 @@ int main(int argc, char **argv) {
 
     struct timeval t0, t1; gettimeofday(&t0, NULL);
     long n = 0;
+    /* OK3576_CAM_SKIP=N：每 N 帧显示 1 帧（帧率 = 30/N，性能/流畅度权衡用） */
+    int skip = atoi(getenv("OK3576_CAM_SKIP") ? getenv("OK3576_CAM_SKIP") : "1");
+    if (skip < 1) skip = 1;
     int warm = WARMUP_FRAMES;
     int mapped = 0;
     FILE *fpslog = fopen("/tmp/cam_display.log", "a");
@@ -246,7 +366,18 @@ int main(int argc, char **argv) {
             continue;
         }
         if (!mapped) { XMapWindow(d, win); XFlush(d); mapped = 1; }
-        if (mode == 1) {
+        if (skip > 1 && (n % skip) != 0) { n++; continue; }
+        if (mode == 3) {
+            /* EGL/GPU：上传 Y/UV 两块纹理（~1ms），缩放/转换/暗部抬升全在 Mali shader */
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, texY);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, sw, sh, GL_LUMINANCE, GL_UNSIGNED_BYTE, framebuf);
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, texUV);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, sw / 2, sh / 2, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, framebuf + ys);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            eglSwapBuffers(edpy, esurf);
+        } else if (mode == 1) {
             /* Xv/GPU：只做 Y 平面暗部抬升（~1ms），缩放+YUV→RGB 全在 Mali GPU */
             unsigned char *Y = framebuf;
             for (size_t i = 0; i < ys; i++) Y[i] = ylut[Y[i]];
@@ -283,7 +414,16 @@ int main(int argc, char **argv) {
 done:
     close(fd); free(nv);
     if (fpslog) fclose(fpslog);
-    if (mode == 1) {
+    if (mode == 3) {
+        glDeleteTextures(1, &texY);
+        glDeleteTextures(1, &texUV);
+        glDeleteProgram(prog);
+        glDeleteBuffers(1, &vbo);
+        eglMakeCurrent(edpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        eglDestroySurface(edpy, esurf);
+        eglDestroyContext(edpy, ectx);
+        eglTerminate(edpy);
+    } else if (mode == 1) {
         XShmDetach(d, &xvshm);
         shmdt(xvshm.shmaddr); shmctl(xvshm.shmid, IPC_RMID, NULL);
         if (xvimg) XFree(xvimg);
