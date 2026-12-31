@@ -99,6 +99,12 @@ WMO = {0: '晴', 1: '晴间多云', 2: '多云', 3: '阴', 45: '雾', 48: '雾',
        75: '大雪', 77: '雪', 80: '阵雨', 81: '阵雨', 82: '强阵雨', 85: '阵雪', 86: '阵雪', 95: '雷雨', 96: '雷雨', 99: '雷雨'}
 
 # ---- shared state ----------------------------------------------------------
+# 多线程共享状态锁：nodes 字典与 state 复合更新必须在锁内，
+# 避免 ws 线程 / 指令回调线程 / Tk 主线程并发读写导致丢更新或迭代异常。
+STATE_LOCK = threading.RLock()
+TOUCH_QUEUE_MAX = 64       # 触摸事件队列上限，防止主线程卡顿时无限积压
+TOUCH_EVENT_MAX_AGE = 2.5  # 排队超过 2.5s 的触摸手势直接丢弃，避免卡顿恢复后重放旧手势
+
 state = {
     'lock': 'unknown', 'lock_avail': False, 'lock_node': None, 'lock_ep': 1, 'lock_last_stable': 'unknown',
     'onoff': [], 'nodes': {},
@@ -109,7 +115,7 @@ state = {
     'log': '', 'events': deque(maxlen=60), 'dirty': True, 'err': '', 'err_until': 0,
     'lock_ip': '', 'lock_ping': None, 'ping_fail': 0,
     'lock_raw': None, 'lock_raw_ts': 0.0,
-    'touches': deque(),
+    'touches': deque(maxlen=TOUCH_QUEUE_MAX),
     'touch_stream': deque(maxlen=200), 'touch_rate': 0,
     'cam_ok': False, 'cam_live': False, 'cam_frame': None, 'cam_frames': 0, 'cam_err': '',
 }
@@ -233,59 +239,63 @@ def parse_node(node):
     if nid is None:
         return
     attrs = node.get('attributes') or {}
-    old = nodes.get(nid) or {}
-    merged = dict(old.get('attrs') or {})
-    merged.update(attrs)
-    nodes[nid] = {'available': bool(node.get('available', True)), 'attrs': merged}
+    with STATE_LOCK:
+        old = nodes.get(nid) or {}
+        merged = dict(old.get('attrs') or {})
+        merged.update(attrs)
+        nodes[nid] = {'available': bool(node.get('available', True)), 'attrs': merged}
 
 
 def derive():
-    lock = None
-    onoff = []
-    for nid in sorted(nodes.keys()):
-        nd = nodes[nid]
-        attrs = nd.get('attrs') or {}
-        avail = nd.get('available', True)
-        for path, val in attrs.items():
-            parts = path.split('/')
-            if len(parts) != 3:
-                continue
-            try:
-                ep = int(parts[0])
-                cl = int(parts[1])
-                at = int(parts[2])
-            except Exception:
-                continue
-            if cl == 257 and at == 0 and isinstance(val, (int, float)):
-                lock = {'node': nid, 'ep': ep, 'state': int(val), 'avail': bool(avail)}
-            if cl == 6 and at == 0:
-                onoff.append({'node': nid, 'ep': ep, 'on': bool(val)})
-    state['lock_node'] = lock
-    if lock:
-        state['lock_avail'] = lock['avail']
-        st = {1: 'locked', 2: 'unlocked', 0: 'transient'}.get(lock['state'], 'unknown')
-        state['lock'] = st
-        if state.get('lock_raw') != lock['state']:
-            state['lock_raw'] = lock['state']
-            state['lock_raw_ts'] = time.time()
-            cn = {0: '动作中', 1: '已锁定', 2: '已解锁'}.get(lock['state'], str(lock['state']))
-            add_event('LOCKSTATE %s → %s' % (lock['state'], cn))
-        if st in ('locked', 'unlocked'):
-            state['lock_last_stable'] = st
-    else:
-        state['lock_avail'] = False
-        state['lock'] = 'unknown'
-    state['onoff'] = onoff
-    state['dirty'] = True
+    with STATE_LOCK:
+        lock = None
+        onoff = []
+        for nid in sorted(nodes.keys()):
+            nd = nodes[nid]
+            attrs = nd.get('attrs') or {}
+            avail = nd.get('available', True)
+            for path, val in attrs.items():
+                parts = path.split('/')
+                if len(parts) != 3:
+                    continue
+                try:
+                    ep = int(parts[0])
+                    cl = int(parts[1])
+                    at = int(parts[2])
+                except Exception:
+                    continue
+                if cl == 257 and at == 0 and isinstance(val, (int, float)):
+                    lock = {'node': nid, 'ep': ep, 'state': int(val), 'avail': bool(avail)}
+                if cl == 6 and at == 0:
+                    onoff.append({'node': nid, 'ep': ep, 'on': bool(val)})
+        state['lock_node'] = lock
+        if lock:
+            state['lock_avail'] = lock['avail']
+            st = {1: 'locked', 2: 'unlocked', 0: 'transient'}.get(lock['state'], 'unknown')
+            state['lock'] = st
+            if state.get('lock_raw') != lock['state']:
+                state['lock_raw'] = lock['state']
+                state['lock_raw_ts'] = time.time()
+                cn = {0: '动作中', 1: '已锁定', 2: '已解锁'}.get(lock['state'], str(lock['state']))
+                add_event('LOCKSTATE %s → %s' % (lock['state'], cn))
+            if st in ('locked', 'unlocked'):
+                state['lock_last_stable'] = st
+        else:
+            state['lock_avail'] = False
+            state['lock'] = 'unknown'
+        state['onoff'] = onoff
+        state['dirty'] = True
 
 
 def lock_devices():
     """返回门锁类 Matter 设备列表（按 node_id 排序）。"""
     out = []
     try:
-        for nid in sorted(nodes.keys()):
-            nd = nodes[nid]
-            attrs = nd.get('attrs') or {}
+        with STATE_LOCK:
+            snapshot = {nid: (nd.get('attrs') or {}, bool(nd.get('available', True)))
+                        for nid, nd in nodes.items()}
+        for nid in sorted(snapshot.keys()):
+            attrs, avail = snapshot[nid]
             lst = None
             ep = 1
             for path, val in attrs.items():
@@ -294,7 +304,7 @@ def lock_devices():
                     ep = int(parts[0])
                     lst = int(val)
             if lst is not None:
-                out.append({'node': nid, 'ep': ep, 'state': lst, 'avail': bool(nd.get('available', True))})
+                out.append({'node': nid, 'ep': ep, 'state': lst, 'avail': avail})
     except Exception:
         pass
     return out
@@ -478,7 +488,7 @@ def start_cam_preview():
                 _cam_v4l2 = subprocess.Popen(
                     ['v4l2-ctl', '-d', '/dev/video-camera0',
                      '--set-fmt-video=width=%d,height=%d,pixelformat=NV12' % (CAM_SRC_W, CAM_SRC_H),
-                     '--stream-mmap', '--stream-count=100000', '--stream-to=' + CAM_FIFO],
+                     '--stream-mmap=8', '--stream-count=100000', '--stream-to=' + CAM_FIFO],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                     start_new_session=True)
             except Exception as e:
@@ -534,9 +544,10 @@ def ws_thread():
                                 nid = int(nid)
                             except Exception:
                                 continue
-                            nd = nodes.setdefault(nid, {'available': True, 'attrs': {}})
-                            old = (nd.get('attrs') or {}).get(path)
-                            nd.setdefault('attrs', {})[path] = val
+                            with STATE_LOCK:
+                                nd = nodes.setdefault(nid, {'available': True, 'attrs': {}})
+                                old = (nd.get('attrs') or {}).get(path)
+                                nd.setdefault('attrs', {})[path] = val
                             derive()
                         elif ev in ('node_updated', 'node_added') and isinstance(data, dict):
                             parse_node(data)
@@ -578,7 +589,8 @@ def sys_loop():
         except Exception:
             pass
         try:
-            lb = open('/proc/stat').readline().split()
+            with open('/proc/stat') as f:
+                lb = f.readline().split()
             tot = sum(int(x) for x in lb[1:])
             idle = int(lb[4]) + (int(lb[5]) if len(lb) > 5 else 0)
             prev = state.get('_cpu_stat')
@@ -590,13 +602,15 @@ def sys_loop():
         except Exception:
             pass
         try:
-            la = open('/proc/loadavg').read().split()
+            with open('/proc/loadavg') as f:
+                la = f.read().split()
             state['load'] = (float(la[0]), float(la[1]), float(la[2]))
         except Exception:
             pass
         try:
             # Mali GPU 利用率：用 dvfs_utilization 的 busy/idle 差值，反映 glamor 加速的实际占用
-            _t = open('/sys/kernel/debug/mali0/dvfs_utilization').read()
+            with open('/sys/kernel/debug/mali0/dvfs_utilization') as f:
+                _t = f.read()
             _p = _t.replace(':', ' ').split()
             _busy = int(_p[_p.index('busy_time') + 1])
             _idle = int(_p[_p.index('idle_time') + 1])
@@ -633,7 +647,8 @@ def sys_loop():
         except Exception:
             pass
         try:
-            up = float(open('/proc/uptime').read().split()[0])
+            with open('/proc/uptime') as f:
+                up = float(f.read().split()[0])
             h = int(up // 3600)
             m = int((up % 3600) // 60)
             state['uptime'] = ('%dd %dh %dm' % (h // 24, h % 24, m)) if h >= 24 else ('%dh %dm' % (h, m))
@@ -670,6 +685,8 @@ def ping_host(ip):
 
 def link_loop():
     last_ip = 0.0
+    loop = asyncio.new_event_loop()  # 线程内复用同一事件循环，避免每 3s 反复 asyncio.run 造成的循环/句柄抖动
+    asyncio.set_event_loop(loop)
     while True:
         try:
             lk = state.get('lock_node')
@@ -677,7 +694,8 @@ def link_loop():
                 now = time.time()
                 if now - last_ip > 60 or not state.get('lock_ip'):
                     last_ip = now
-                    res = asyncio.run(_ws_call_async('get_node_ip_addresses', {'node_id': lk['node']}, timeout=4))
+                    res = loop.run_until_complete(
+                        _ws_call_async('get_node_ip_addresses', {'node_id': lk['node']}, timeout=4))
                     if isinstance(res, list):
                         v4 = [a for a in res if isinstance(a, str) and '.' in a and ':' not in a]
                         if v4:
@@ -1368,13 +1386,13 @@ class Dashboard:
             return (684, 300, 984, 342, 'toplist', None)
         if self.page == 'overview':
             if lx0 <= x <= lx1 and ly0 <= y <= ly1:
-                n = len(all_devices())
+                cur = all_devices()
+                n = len(cur)
                 if n > 1:
                     if 264 <= x <= 312 and 516 <= y <= 560:
                         return (264, 516, 312, 560, 'prev', None)
                     if 360 <= x <= 408 and 516 <= y <= 560:
                         return (360, 516, 408, 560, 'next', None)
-                cur = all_devices()
                 if self.dev_idx < len(cur) and cur[self.dev_idx].get('type') != 'cam' and 382 <= x <= 606 and 318 <= y <= 402:
                     return (382, 318, 606, 402, 'ovlock', None)
                 return (lx0, ly0, lx1, ly1, 'device', None)
@@ -1520,21 +1538,23 @@ class Dashboard:
             pass
 
         def work():
-            ok, msg = send_cmd(node, ep, 257, cmd, {'PINCode': PIN_B64}, timed=True)
-            if ok:
-                add_event('%s 指令已下发' % label)
-            else:
-                state['err'] = '%s失败: %s' % (label, msg[:34])
-                state['err_until'] = time.time() + 8
-                add_event('%s失败: %s' % (label, msg[:22]))
-                low = msg.lower()
-                if 'timeout' in low or 'unreachable' in low or 'no route' in low:
-                    state['ping_fail'] = 2
-                    state['lock_ping'] = False
-            self.busy = False
-            self.busy_until = 0
-            self.cooldown_until = time.time() + 1.2
-            self.last_lock_visual = None
+            try:
+                ok, msg = send_cmd(node, ep, 257, cmd, {'PINCode': PIN_B64}, timed=True)
+                if ok:
+                    add_event('%s 指令已下发' % label)
+                else:
+                    state['err'] = '%s失败: %s' % (label, msg[:34])
+                    state['err_until'] = time.time() + 8
+                    add_event('%s失败: %s' % (label, msg[:22]))
+                    low = msg.lower()
+                    if 'timeout' in low or 'unreachable' in low or 'no route' in low:
+                        state['ping_fail'] = 2
+                        state['lock_ping'] = False
+            finally:
+                self.busy = False
+                self.busy_until = 0
+                self.cooldown_until = time.time() + 1.2
+                self.last_lock_visual = None
         threading.Thread(target=work, daemon=True).start()
 
     def toggle_switch(self, sw):
@@ -1553,17 +1573,20 @@ class Dashboard:
         add_event('>>> %s (node %s)' % (cmd, node))
 
         def work():
-            ok, msg = send_cmd(node, ep, 6, cmd, {}, timed=False)
-            if ok:
-                nd = nodes.setdefault(node, {'available': True, 'attrs': {}})
-                nd.setdefault('attrs', {})['%d/6/0' % ep] = (cmd == 'On')
-                derive()
-                add_event('%s 指令已下发' % label)
-            else:
-                add_event('%s失败: %s' % (label, msg[:22]))
-            self.busy = False
-            self.busy_until = 0
-            self.cooldown_until = time.time() + 1.0
+            try:
+                ok, msg = send_cmd(node, ep, 6, cmd, {}, timed=False)
+                if ok:
+                    with STATE_LOCK:
+                        nd = nodes.setdefault(node, {'available': True, 'attrs': {}})
+                        nd.setdefault('attrs', {})['%d/6/0' % ep] = (cmd == 'On')
+                    derive()
+                    add_event('%s 指令已下发' % label)
+                else:
+                    add_event('%s失败: %s' % (label, msg[:22]))
+            finally:
+                self.busy = False
+                self.busy_until = 0
+                self.cooldown_until = time.time() + 1.0
         threading.Thread(target=work, daemon=True).start()
 
     # ---------- animations ----------
@@ -1829,13 +1852,23 @@ class Dashboard:
 
     def drain_touches(self):
         try:
-            while state['touches']:
+            now = time.time()
+            processed = 0
+            while state['touches'] and processed < 12:
                 _ev = state['touches'].popleft()
-                if _ev[0] == 'tap':
-                    self.direct_touch(_ev[1], _ev[2])
-                elif _ev[0] == 'swipe':
-                    self.on_swipe(_ev[1], _ev[2] if len(_ev) > 2 else None,
-                                  _ev[3] if len(_ev) > 3 else None)
+                try:
+                    # 队尾事件带时间戳：主线程卡顿恢复后，过期的手势直接丢弃，防止旧手势重放
+                    _ts = _ev[-1] if len(_ev) >= 4 else now
+                    if now - _ts > TOUCH_EVENT_MAX_AGE:
+                        continue
+                    if _ev[0] == 'tap':
+                        self.direct_touch(_ev[1], _ev[2])
+                    elif _ev[0] == 'swipe':
+                        self.on_swipe(_ev[1], _ev[2] if len(_ev) > 2 else None,
+                                      _ev[3] if len(_ev) > 3 else None)
+                except Exception:
+                    pass
+                processed += 1
         except Exception:
             pass
         self.root.after(10, self.drain_touches)
@@ -1942,12 +1975,13 @@ def touch_reader_loop():
         elif abs(dx) < 45 and abs(dy) < 45 and dt < 2.5:
             gesture = ('tap', int(active['x0']), int(active['y0']))
         if gesture is not None:
+            ts = round(now, 3)
             if gesture[0] == 'swipe':
                 state['touches'].append(('swipe', gesture[1],
-                                         int(active['x0']), int(active['y0'])))
+                                         int(active['x0']), int(active['y0']), ts))
             else:
-                state['touches'].append(gesture)
-            state['touch_stream'].append(('gesture', gesture, round(now, 3)))
+                state['touches'].append((gesture[0], gesture[1], gesture[2], ts))
+            state['touch_stream'].append(('gesture', gesture, ts))
             if raw_stream:
                 stream_log('%s %s %s\n' % (time.strftime('%H:%M:%S'), gesture[0],
                                            gesture[1] if len(gesture) > 1 else ''))
@@ -2112,7 +2146,7 @@ def keep_awake_loop():
             subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
         except Exception:
             pass
-        time.sleep(60)
+        time.sleep(20)
 
 
 def main():

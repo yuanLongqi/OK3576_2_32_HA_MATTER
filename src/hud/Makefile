@@ -1,6 +1,6 @@
 CC ?= gcc
 CFLAGS ?= -O3 -Wall
-LDLIBS = -lX11 -lXext
+LDLIBS = -lX11 -lXext -lXv -lrga
 
 all: cam_display
 
